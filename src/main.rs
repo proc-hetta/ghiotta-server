@@ -1,0 +1,50 @@
+#[macro_use]
+extern crate tracing;
+
+use anyhow::Context;
+use axum_server::Handle as ServerHandle;
+use tracing_subscriber::EnvFilter;
+
+use ghiotta_server::AppConfig;
+
+#[tokio::main]
+#[quit::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_env("GHIOTTA_LOG"))
+        .init();
+
+    if let Err(e) = run().await {
+        error!("{e:#}");
+        quit::with_code(1);
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
+    let config = envy::prefixed("GHIOTTA_")
+        .from_env::<AppConfig>()
+        .context("failed to load required environment")?;
+    let bind_addr = config.bind_address;
+
+    info!(
+        "*** {} v{} ***",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    );
+
+    info!("Using config: {config:?}");
+
+    let service = ghiotta_server::make_server(config).await?;
+    let server_handle = ServerHandle::new();
+    tokio::task::spawn(ghiotta_server::watch_shutdown(server_handle.clone()));
+
+    axum_server::bind(bind_addr)
+        .handle(server_handle)
+        .serve(service)
+        .await
+        .context("axum_server startup error")?;
+
+    info!("Goodbye");
+
+    Ok(())
+}
