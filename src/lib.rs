@@ -6,6 +6,7 @@ extern crate indexmap;
 pub mod schema;
 pub mod errors;
 pub mod extractors;
+pub mod matter;
 pub mod models;
 pub mod responses;
 mod routes;
@@ -61,6 +62,11 @@ pub struct AppConfig {
     #[serde_inline_default(Duration::from_secs(10))]
     #[serde(with = "humantime_serde")]
     pub http_connect_timeout: Duration,
+    #[serde_inline_default(String::from("ws://127.0.0.1:5580/ws"))]
+    pub matter_ws_url: String,
+    #[serde_inline_default(Duration::from_secs(10))]
+    #[serde(with = "humantime_serde")]
+    pub matter_request_timeout: Duration,
 }
 
 #[derive(Clone, FromRef)]

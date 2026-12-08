@@ -20,11 +20,14 @@ futures = "0.3.34"
 http = "1.6.0"
 humantime-serde = "1.1.1"
 indexmap = "2.14.2"
+num_enum = "0.7.6"
 quit = "2.0.0"
 reqwest = { version = "0.13.5", features = ["json"] }
 schemars = { version = "0.9", features = ["uuid1"] }
 serde = "1.0.229"
 serde-inline-default = "1.0.3"
+serde_json = "1.0.157"
+serde_with = { version = "3.25.0", default-features = false, features = ["macros", "std"] }
 shrinkwraprs = "0.3.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["process", "rt", "rt-multi-thread", "signal"] }

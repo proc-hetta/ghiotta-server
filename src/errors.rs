@@ -5,6 +5,9 @@ use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
 use http::StatusCode;
 
+use crate::matter::error::MatterError;
+use crate::matter::protocol::{ErrorCode, Status};
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("API error: {0}")]
@@ -13,6 +16,8 @@ pub enum ApiError {
     Diesel(#[from] diesel::result::Error),
     #[error("pool error: {0}")]
     PoolError(#[from] PoolError),
+    #[error("matter error: {0}")]
+    Matter(#[from] MatterError),
 }
 
 impl IntoResponse for ApiError {
@@ -23,6 +28,7 @@ impl IntoResponse for ApiError {
             Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => StatusCode::CONFLICT,
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Matter(e) => matter_error_status(e),
         };
         if status.is_client_error() {
             warn!("{self}");
@@ -64,6 +70,27 @@ fn is_database_failure(e: &diesel::result::Error) -> bool {
         E::BrokenTransactionManager => true,
         E::RollbackErrorOnCommit { commit_error, .. } => is_database_failure(commit_error),
         _ => false,
+    }
+}
+
+fn matter_error_status(e: &MatterError) -> StatusCode {
+    match e {
+        MatterError::Disconnected => StatusCode::SERVICE_UNAVAILABLE,
+        MatterError::Timeout => StatusCode::GATEWAY_TIMEOUT,
+        MatterError::Protocol(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        MatterError::Server { code, status, .. } => match (code, status) {
+            (_, Some(Status::ConstraintError)) => StatusCode::UNPROCESSABLE_ENTITY,
+            (_, Some(Status::Timeout)) => StatusCode::GATEWAY_TIMEOUT,
+            (_, Some(Status::Busy)) => StatusCode::SERVICE_UNAVAILABLE,
+            (ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving, _) => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+            (ErrorCode::NodeNotExists, _) => StatusCode::NOT_FOUND,
+            (ErrorCode::InvalidArguments | ErrorCode::InvalidCommand, _) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+            _ => StatusCode::BAD_GATEWAY,
+        },
     }
 }
 
