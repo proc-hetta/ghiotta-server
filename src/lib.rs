@@ -211,8 +211,8 @@ where
     )
 }
 
-/// Waits for `SIGINT`, `SIGTERM` or `SIGQUIT`, then shuts the server down
-/// through `handle`.
+/// Waits for a shutdown signal (see [`wait_for_signal`]), then shuts the
+/// server down through `handle`.
 ///
 /// It first requests a graceful shutdown. After a 15-second grace period it
 /// closes any connections that are still open.
@@ -222,17 +222,7 @@ where
 /// Panics if a signal handler cannot be registered, for example when called
 /// outside a Tokio runtime.
 pub async fn watch_shutdown<A: axum_server::Address>(handle: axum_server::Handle<A>) {
-    use tokio::signal::unix::SignalKind;
-
-    let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt()).unwrap();
-    let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate()).unwrap();
-    let mut sigquit = tokio::signal::unix::signal(SignalKind::quit()).unwrap();
-
-    let signal = tokio::select! {
-        _ = sigint.recv() => "SIGINT",
-        _ = sigterm.recv() => "SIGTERM",
-        _ = sigquit.recv() => "SIGQUIT",
-    };
+    let signal = wait_for_signal().await;
 
     warn!("Received {signal}. Requesting shutdown.");
     handle.graceful_shutdown(None);
@@ -242,4 +232,35 @@ pub async fn watch_shutdown<A: axum_server::Address>(handle: axum_server::Handle
 
     warn!("Grace period elapsed. Terminating remaining connections.");
     handle.shutdown();
+}
+
+/// Waits for `SIGINT`, `SIGTERM` or `SIGQUIT` and returns the signal's name.
+#[cfg(unix)]
+async fn wait_for_signal() -> &'static str {
+    use tokio::signal::unix::SignalKind;
+
+    let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt()).unwrap();
+    let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate()).unwrap();
+    let mut sigquit = tokio::signal::unix::signal(SignalKind::quit()).unwrap();
+
+    tokio::select! {
+        _ = sigint.recv() => "SIGINT",
+        _ = sigterm.recv() => "SIGTERM",
+        _ = sigquit.recv() => "SIGQUIT",
+    }
+}
+
+/// Waits for Ctrl+C or Ctrl+Break and returns the event's name.
+///
+/// Windows has no Unix signals; this lets the server build and run there for
+/// development.
+#[cfg(windows)]
+async fn wait_for_signal() -> &'static str {
+    let mut ctrl_c = tokio::signal::windows::ctrl_c().unwrap();
+    let mut ctrl_break = tokio::signal::windows::ctrl_break().unwrap();
+
+    tokio::select! {
+        _ = ctrl_c.recv() => "Ctrl+C",
+        _ = ctrl_break.recv() => "Ctrl+Break",
+    }
 }
