@@ -171,6 +171,7 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
         Incoming::ServerInfo(info) => info,
         other => return Err(SessionEnd::Handshake(format!("expected server_info, got {other:?}"))),
     };
+    info!("matterjs-server info: {server_info:?}");
     if !server_info.is_compatible() {
         return Err(SessionEnd::Incompatible(server_info));
     }
@@ -236,6 +237,7 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Incoming::Error(response) => inner.complete(response.message_id, Err(response.into())),
         Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
         Incoming::Event(MatterEvent::ServerInfoUpdated(info)) => {
+            info!("matterjs-server info updated: {info:?}");
             inner.status.send_replace(ConnectionStatus::Connected(info));
         }
         // Applied to the node cache in the next step.
