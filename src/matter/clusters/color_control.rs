@@ -60,6 +60,7 @@ pub struct MoveToColorTemperature {
 
 impl ClusterCommand for MoveToColorTemperature {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x0A;
     const NAME: &'static str = "moveToColorTemperature";
     type Response = ();
 }
@@ -77,6 +78,7 @@ pub struct MoveToColor {
 
 impl ClusterCommand for MoveToColor {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x07;
     const NAME: &'static str = "moveToColor";
     type Response = ();
 }
@@ -94,6 +96,7 @@ pub struct MoveToHueAndSaturation {
 
 impl ClusterCommand for MoveToHueAndSaturation {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x06;
     const NAME: &'static str = "moveToHueAndSaturation";
     type Response = ();
 }

@@ -14,11 +14,16 @@ use serde::{Serialize, Serializer};
 // are empty braced structs, so they serialize as `{}` rather than `null`.
 pub trait ClusterCommand: Serialize + Sync {
     const CLUSTER_ID: u32;
+    // As listed in the cluster's `AcceptedCommandList`.
+    const COMMAND_ID: u32;
     // matter.js command name, e.g. "moveToLevelWithOnOff".
     const NAME: &'static str;
     // `()` for status-only commands (the result is `null`).
     type Response: DeserializeOwned;
 }
+
+// Global attribute of every cluster: the ids of the commands it accepts.
+pub const ACCEPTED_COMMAND_LIST_ID: u32 = 0xFFF9;
 
 // A Matter attribute, used as a type: `node.attribute::<on_off::OnOff>(ep)`.
 // IDs and value types come from the reference data model.

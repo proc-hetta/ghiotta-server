@@ -44,6 +44,7 @@ pub struct Off {}
 
 impl ClusterCommand for Off {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x00;
     const NAME: &'static str = "off";
     type Response = ();
 }
@@ -53,6 +54,7 @@ pub struct On {}
 
 impl ClusterCommand for On {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x01;
     const NAME: &'static str = "on";
     type Response = ();
 }
@@ -62,6 +64,7 @@ pub struct Toggle {}
 
 impl ClusterCommand for Toggle {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x02;
     const NAME: &'static str = "toggle";
     type Response = ();
 }
@@ -79,6 +82,7 @@ pub struct OnWithTimedOff {
 
 impl ClusterCommand for OnWithTimedOff {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x42;
     const NAME: &'static str = "onWithTimedOff";
     type Response = ();
 }

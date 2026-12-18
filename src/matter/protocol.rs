@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::{DeserializeFromStr, DisplayFromStr, SerializeDisplay, serde_as};
 
-use crate::matter::clusters::ClusterAttribute;
+use crate::matter::clusters::{ACCEPTED_COMMAND_LIST_ID, ClusterAttribute, ClusterCommand};
 
 pub const SCHEMA_VERSION: u32 = 15;
 pub const MIN_SERVER_SCHEMA_VERSION: u32 = 11;
@@ -278,6 +278,22 @@ impl MatterNode {
         self.attributes
             .get(&AttributePath::of::<A>(endpoint_id))
             .map(A::Value::deserialize)
+            .transpose()
+    }
+
+    // Whether the endpoint lists `C` in its cluster's `AcceptedCommandList`;
+    // `None` if it doesn't report the list.
+    /// # Errors
+    ///
+    /// Returns an error if the list isn't a list of command ids.
+    pub fn accepts<C: ClusterCommand>(
+        &self,
+        endpoint_id: EndpointId,
+    ) -> Result<Option<bool>, serde_json::Error> {
+        let path = AttributePath::new(endpoint_id, C::CLUSTER_ID, ACCEPTED_COMMAND_LIST_ID);
+        self.attributes
+            .get(&path)
+            .map(|list| Vec::<u32>::deserialize(list).map(|ids| ids.contains(&C::COMMAND_ID)))
             .transpose()
     }
 }

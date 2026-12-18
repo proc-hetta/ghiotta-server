@@ -42,6 +42,7 @@ pub struct MoveToLevel {
 
 impl ClusterCommand for MoveToLevel {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x00;
     const NAME: &'static str = "moveToLevel";
     type Response = ();
 }
@@ -60,6 +61,7 @@ pub struct MoveToLevelWithOnOff {
 
 impl ClusterCommand for MoveToLevelWithOnOff {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x04;
     const NAME: &'static str = "moveToLevelWithOnOff";
     type Response = ();
 }

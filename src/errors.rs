@@ -35,7 +35,10 @@ impl IntoResponse for ApiError {
             }
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Matter(e) => matter_error_status(e),
+            Self::Device(DeviceError::Unsupported(_) | DeviceError::InvalidValue(_)) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            Self::Matter(e) | Self::Device(DeviceError::Matter(e)) => matter_error_status(e),
         };
         if status.is_client_error() {
             warn!("{self}");
@@ -105,7 +108,12 @@ fn matter_error_status(e: &MatterError) -> StatusCode {
 
 fn device_status(status: Status) -> StatusCode {
     match status {
-        Status::ConstraintError => StatusCode::UNPROCESSABLE_ENTITY,
+        // The device can't do what was asked: a client error, like an
+        // action refused by the `AcceptedCommandList` check.
+        Status::ConstraintError
+        | Status::UnsupportedCommand
+        | Status::UnsupportedCluster
+        | Status::UnsupportedEndpoint => StatusCode::UNPROCESSABLE_ENTITY,
         Status::Timeout => StatusCode::GATEWAY_TIMEOUT,
         Status::Busy => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::BAD_GATEWAY,

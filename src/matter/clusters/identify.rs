@@ -3,9 +3,12 @@ use std::time::Duration;
 use num_enum::IntoPrimitive;
 use serde::Serialize;
 
-use crate::matter::clusters::{ClusterCommand, seconds};
+use crate::matter::clusters::{ClusterCommand, attribute, seconds};
 
 pub const CLUSTER_ID: u32 = 0x0003;
+
+// Seconds left to identify; zero when not identifying.
+attribute!(IdentifyTime, 0x0000, u16, writable);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, Serialize)]
 #[serde(into = "u8")]
@@ -37,6 +40,7 @@ pub struct Identify {
 
 impl ClusterCommand for Identify {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x00;
     const NAME: &'static str = "identify";
     type Response = ();
 }
@@ -50,6 +54,7 @@ pub struct TriggerEffect {
 
 impl ClusterCommand for TriggerEffect {
     const CLUSTER_ID: u32 = CLUSTER_ID;
+    const COMMAND_ID: u32 = 0x40;
     const NAME: &'static str = "triggerEffect";
     type Response = ();
 }

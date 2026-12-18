@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 
-use crate::devices::{Color, ColorTemperature, DeviceId, DeviceKind, DeviceState};
+use strum::IntoEnumIterator;
+
+use crate::devices::actions::supports;
+use crate::devices::units::{cie_from_matter, from_254, level_to_percent, mireds_to_kelvin};
+use crate::devices::{ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState};
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
 use crate::matter::clusters::{ClusterAttribute, descriptor, level_control, on_off};
 use crate::matter::device_types::DeviceType;
@@ -46,6 +50,9 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
             || has::<color_control::CurrentX>(node, endpoint_id))
         .then(|| color(node, endpoint_id))
         .flatten(),
+        actions: ActionKind::iter()
+            .filter(|&action| supports(node, endpoint_id, action))
+            .collect(),
     })
 }
 
@@ -76,13 +83,16 @@ fn endpoints(node: &MatterNode) -> BTreeSet<EndpointId> {
 }
 
 // Whether the endpoint reports the attribute at all, even as `null`.
-fn has<A: ClusterAttribute>(node: &MatterNode, endpoint_id: EndpointId) -> bool {
+pub(super) fn has<A: ClusterAttribute>(node: &MatterNode, endpoint_id: EndpointId) -> bool {
     node.attributes
         .contains_key(&AttributePath::of::<A>(endpoint_id))
 }
 
 // A missing or malformed attribute is `None`; malformed ones are logged.
-fn attribute<A: ClusterAttribute>(node: &MatterNode, endpoint_id: EndpointId) -> Option<A::Value> {
+pub(super) fn attribute<A: ClusterAttribute>(
+    node: &MatterNode,
+    endpoint_id: EndpointId,
+) -> Option<A::Value> {
     node.attribute::<A>(endpoint_id)
         .inspect_err(|e| {
             warn!(
@@ -105,16 +115,6 @@ fn brightness(node: &MatterNode, endpoint_id: EndpointId) -> Option<u8> {
     Some(level_to_percent(level, min, max))
 }
 
-fn level_to_percent(level: u8, min: u8, max: u8) -> u8 {
-    if max <= min {
-        return 100;
-    }
-    let level = u32::from(level.clamp(min, max) - min);
-    let range = u32::from(max - min);
-    // 1 + round(level × 99 / range); at most 100, so it fits in a `u8`.
-    u8::try_from(1 + (level * 99 + range / 2) / range).unwrap_or(100)
-}
-
 fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<ColorTemperature> {
     let mireds = attribute::<color_control::ColorTemperatureMireds>(node, endpoint_id)?;
     let min_mireds = attribute::<color_control::ColorTempPhysicalMinMireds>(node, endpoint_id)?;
@@ -127,14 +127,6 @@ fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color
     })
 }
 
-fn mireds_to_kelvin(mireds: u16) -> Option<u16> {
-    let mireds = u32::from(mireds);
-    if mireds == 0 {
-        return None;
-    }
-    u16::try_from((1_000_000 + mireds / 2) / mireds).ok()
-}
-
 fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
     Some(
         match attribute::<color_control::ColorMode>(node, endpoint_id)? {
@@ -142,31 +134,20 @@ fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
                 let hue = attribute::<color_control::CurrentHue>(node, endpoint_id)?;
                 let saturation = attribute::<color_control::CurrentSaturation>(node, endpoint_id)?;
                 Color::Hs {
-                    hue: scale(hue, 360),
-                    saturation: u8::try_from(scale(saturation, 100)).unwrap_or(100),
+                    hue: from_254(hue, 360),
+                    saturation: u8::try_from(from_254(saturation, 100)).unwrap_or(100),
                 }
             }
             ColorModeEnum::CurrentXAndCurrentY => {
                 let x = attribute::<color_control::CurrentX>(node, endpoint_id)?;
                 let y = attribute::<color_control::CurrentY>(node, endpoint_id)?;
                 Color::Xy {
-                    x: cie(x),
-                    y: cie(y),
+                    x: cie_from_matter(x),
+                    y: cie_from_matter(y),
                 }
             }
             ColorModeEnum::ColorTemperatureMireds => Color::Temperature,
             ColorModeEnum::Other(_) => return None,
         },
     )
-}
-
-// 0–254 → 0–`to`, rounded.
-fn scale(value: u8, to: u16) -> u16 {
-    let value = u32::from(value.min(254));
-    u16::try_from((value * u32::from(to) + 127) / 254).unwrap_or(to)
-}
-
-// Matter stores CIE coordinates × 65536; four decimals are plenty.
-fn cie(value: u16) -> f64 {
-    (f64::from(value) / 65536.0 * 10_000.0).round() / 10_000.0
 }
