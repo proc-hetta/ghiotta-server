@@ -3,6 +3,7 @@ extern crate tracing;
 
 use anyhow::Context;
 use axum_server::Handle as ServerHandle;
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 use ghiotta_server::AppConfig;
@@ -34,9 +35,13 @@ async fn run() -> anyhow::Result<()> {
 
     info!("Using config: {config:?}");
 
-    let service = ghiotta_server::make_server(config).await?;
+    let shutdown = CancellationToken::new();
+    let service = ghiotta_server::make_server(config, shutdown.clone()).await?;
     let server_handle = ServerHandle::new();
-    tokio::task::spawn(ghiotta_server::watch_shutdown(server_handle.clone()));
+    tokio::task::spawn(ghiotta_server::watch_shutdown(
+        server_handle.clone(),
+        shutdown,
+    ));
 
     axum_server::bind(bind_addr)
         .handle(server_handle)

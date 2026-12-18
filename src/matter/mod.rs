@@ -1,2 +1,177 @@
+mod connection;
 pub mod error;
 pub mod protocol;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
+
+use crate::matter::error::MatterError;
+use crate::matter::protocol::{Request, ServerInfo, WsCommand};
+
+#[derive(Clone, Debug)]
+pub enum ConnectionStatus {
+    Connecting,
+    Connected(ServerInfo),
+    // Waiting to retry, with the reason the last attempt failed.
+    Disconnected(String),
+    // The server's schema version is not supported; retried slowly.
+    Incompatible(ServerInfo),
+}
+
+#[derive(Clone)]
+pub struct MatterClient {
+    inner: Arc<Inner>,
+}
+
+type ReplySlot = oneshot::Sender<Result<Value, MatterError>>;
+
+struct Inner {
+    outgoing: mpsc::Sender<Outgoing>,
+    // std Mutex: only held for map operations, never across an `.await`.
+    pending: Mutex<HashMap<u64, ReplySlot>>,
+    next_id: AtomicU64,
+    // Id of the current connection, 0 while disconnected. Frames queued for an
+    // older connection are dropped instead of being sent after a reconnect.
+    epoch: AtomicU64,
+    status: watch::Sender<ConnectionStatus>,
+    request_timeout: Duration,
+}
+
+struct Outgoing {
+    epoch: u64,
+    message_id: u64,
+    frame: String,
+}
+
+impl MatterClient {
+    #[must_use]
+    pub fn spawn(url: String, request_timeout: Duration, shutdown: CancellationToken) -> Self {
+        let (outgoing_tx, outgoing_rx) = mpsc::channel(256);
+        let inner = Arc::new(Inner {
+            outgoing: outgoing_tx,
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            epoch: AtomicU64::new(0),
+            status: watch::Sender::new(ConnectionStatus::Connecting),
+            request_timeout,
+        });
+        tokio::spawn(connection::run(
+            Arc::clone(&inner),
+            url,
+            outgoing_rx,
+            shutdown,
+        ));
+        Self { inner }
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`MatterError::Disconnected`] if there is no connection or it
+    /// drops before the response, [`MatterError::Timeout`] if no response
+    /// arrives within the configured request timeout, [`MatterError::Server`]
+    /// if matterjs-server answers with an error, and
+    /// [`MatterError::Protocol`] if the result doesn't match `C::Response`.
+    pub async fn call<C: WsCommand>(&self, command: &C) -> Result<C::Response, MatterError> {
+        self.call_with_timeout(command, self.inner.request_timeout)
+            .await
+    }
+
+    /// # Errors
+    ///
+    /// Same as [`MatterClient::call`], with `timeout` as the request timeout.
+    pub async fn call_with_timeout<C: WsCommand>(
+        &self,
+        command: &C,
+        timeout: Duration,
+    ) -> Result<C::Response, MatterError> {
+        let epoch = self.inner.epoch.load(Ordering::Acquire);
+        if epoch == 0 {
+            return Err(MatterError::Disconnected);
+        }
+        let message_id = self.inner.next_message_id();
+        let frame = serde_json::to_string(&Request::new(message_id, command))?;
+
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _guard = PendingGuard::register(&self.inner, message_id, reply_tx);
+        self.inner
+            .outgoing
+            .send(Outgoing {
+                epoch,
+                message_id,
+                frame,
+            })
+            .await
+            .map_err(|_| MatterError::Disconnected)?;
+
+        let result = tokio::time::timeout(timeout, reply_rx)
+            .await
+            .map_err(|_| MatterError::Timeout)?
+            .map_err(|_| MatterError::Disconnected)??;
+        Ok(serde_json::from_value(result)?)
+    }
+
+    #[must_use]
+    pub fn status(&self) -> watch::Receiver<ConnectionStatus> {
+        self.inner.status.subscribe()
+    }
+}
+
+impl Inner {
+    fn next_message_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn pending(&self) -> MutexGuard<'_, HashMap<u64, ReplySlot>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn complete(&self, message_id: u64, result: Result<Value, MatterError>) {
+        if let Some(slot) = self.pending().remove(&message_id) {
+            // The caller may have given up already; nothing to do then.
+            let _ = slot.send(result);
+        }
+    }
+
+    fn connected(&self, epoch: u64, server_info: ServerInfo) {
+        self.status.send_replace(ConnectionStatus::Connected(server_info));
+        self.epoch.store(epoch, Ordering::Release);
+    }
+
+    // Marks the connection as gone and fails every waiting request. Requests
+    // that register after this see `epoch == 0`, or have their frame dropped
+    // by the connection task because its epoch is stale.
+    fn disconnected(&self, status: ConnectionStatus) {
+        self.epoch.store(0, Ordering::Release);
+        self.status.send_replace(status);
+        let pending = std::mem::take(&mut *self.pending());
+        for slot in pending.into_values() {
+            let _ = slot.send(Err(MatterError::Disconnected));
+        }
+    }
+}
+
+// Removes the reply slot when the request ends for any reason, including the
+// caller's future being dropped (e.g. the HTTP client went away).
+struct PendingGuard<'a> {
+    inner: &'a Inner,
+    message_id: u64,
+}
+
+impl<'a> PendingGuard<'a> {
+    fn register(inner: &'a Inner, message_id: u64, slot: ReplySlot) -> Self {
+        inner.pending().insert(message_id, slot);
+        Self { inner, message_id }
+    }
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.inner.pending().remove(&self.message_id);
+    }
+}

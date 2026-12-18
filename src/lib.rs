@@ -34,11 +34,13 @@ use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
 use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use crate::errors::ApiError;
+use crate::matter::MatterClient;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 pub type PgPool = Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;
@@ -74,6 +76,8 @@ pub struct AppState {
     pub config: AppConfig,
     pub db_pool: PgPool,
     pub http_client: reqwest::Client,
+    pub matter: MatterClient,
+    pub shutdown: CancellationToken,
 }
 
 /// Builds the Postgres connection pool.
@@ -161,6 +165,7 @@ pub async fn run_migrations(connection: AsyncPgConnection) -> anyhow::Result<()>
 /// be built.
 pub async fn make_server(
     config: AppConfig,
+    shutdown: CancellationToken,
 ) -> anyhow::Result<IntoMakeServiceWithConnectInfo<Router, SocketAddr>> {
     let db_pool = make_db_pool(
         &config.db_url,
@@ -175,10 +180,20 @@ pub async fn make_server(
         .timeout(config.http_timeout)
         .build()?;
 
+    // Doesn't wait for matterjs-server: the HTTP server starts even if it is
+    // down, and the client keeps reconnecting in the background.
+    let matter = MatterClient::spawn(
+        config.matter_ws_url.clone(),
+        config.matter_request_timeout,
+        shutdown.child_token(),
+    );
+
     let state = AppState {
         config,
         db_pool: db_pool.clone(),
         http_client,
+        matter,
+        shutdown,
     };
 
     let router = finish_router(
@@ -227,10 +242,14 @@ where
 ///
 /// Panics if a signal handler cannot be registered, for example when called
 /// outside a Tokio runtime.
-pub async fn watch_shutdown<A: axum_server::Address>(handle: axum_server::Handle<A>) {
+pub async fn watch_shutdown<A: axum_server::Address>(
+    handle: axum_server::Handle<A>,
+    shutdown: CancellationToken,
+) {
     let signal = wait_for_signal().await;
 
     warn!("Received {signal}. Requesting shutdown.");
+    shutdown.cancel();
     handle.graceful_shutdown(None);
 
     info!("Shutdown requested. Waiting for pending I/O...");
