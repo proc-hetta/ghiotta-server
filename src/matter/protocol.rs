@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::{DeserializeFromStr, DisplayFromStr, SerializeDisplay, serde_as};
 
+use crate::matter::clusters::ClusterAttribute;
+
 pub const SCHEMA_VERSION: u32 = 15;
 pub const MIN_SERVER_SCHEMA_VERSION: u32 = 11;
 
@@ -174,23 +176,48 @@ impl ServerInfo {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NodeId(pub u64);
+
+impl fmt::Display for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EndpointId(pub u16);
+
+impl fmt::Display for EndpointId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, SerializeDisplay, DeserializeFromStr,
 )]
 pub struct AttributePath {
-    pub endpoint_id: u16,
+    pub endpoint_id: EndpointId,
     pub cluster_id: u32,
     pub attribute_id: u32,
 }
 
 impl AttributePath {
     #[must_use]
-    pub const fn new(endpoint_id: u16, cluster_id: u32, attribute_id: u32) -> Self {
+    pub const fn new(endpoint_id: EndpointId, cluster_id: u32, attribute_id: u32) -> Self {
         Self {
             endpoint_id,
             cluster_id,
             attribute_id,
         }
+    }
+
+    #[must_use]
+    pub const fn of<A: ClusterAttribute>(endpoint_id: EndpointId) -> Self {
+        Self::new(endpoint_id, A::CLUSTER_ID, A::ATTRIBUTE_ID)
     }
 }
 
@@ -211,7 +238,7 @@ impl FromStr for AttributePath {
         let error = || ParseAttributePathError(s.to_owned());
         let mut parts = s.split('/');
         let mut next = || parts.next().ok_or_else(error);
-        let endpoint_id = next()?.parse().map_err(|_| error())?;
+        let endpoint_id = EndpointId(next()?.parse().map_err(|_| error())?);
         let cluster_id = next()?.parse().map_err(|_| error())?;
         let attribute_id = next()?.parse().map_err(|_| error())?;
         if parts.next().is_some() {
@@ -223,7 +250,7 @@ impl FromStr for AttributePath {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct MatterNode {
-    pub node_id: u64,
+    pub node_id: NodeId,
     #[serde(default)]
     pub date_commissioned: Option<String>,
     #[serde(default)]
@@ -239,16 +266,14 @@ pub struct MatterNode {
 impl MatterNode {
     /// # Errors
     ///
-    /// Returns an error if the attribute's value can't be deserialized as `T`.
-    pub fn attribute<T: DeserializeOwned>(
+    /// Returns an error if the attribute's value doesn't match `A::Value`.
+    pub fn attribute<A: ClusterAttribute>(
         &self,
-        endpoint_id: u16,
-        cluster_id: u32,
-        attribute_id: u32,
-    ) -> Result<Option<T>, serde_json::Error> {
+        endpoint_id: EndpointId,
+    ) -> Result<Option<A::Value>, serde_json::Error> {
         self.attributes
-            .get(&AttributePath::new(endpoint_id, cluster_id, attribute_id))
-            .map(T::deserialize)
+            .get(&AttributePath::of::<A>(endpoint_id))
+            .map(A::Value::deserialize)
             .transpose()
     }
 }
@@ -263,7 +288,7 @@ impl MatterNode {
 pub enum MatterEvent {
     NodeAdded(MatterNode),
     NodeUpdated(MatterNode),
-    NodeRemoved(u64),
+    NodeRemoved(NodeId),
     AttributeUpdated(AttributeUpdate),
     EndpointAdded(EndpointRef),
     EndpointRemoved(EndpointRef),
@@ -274,15 +299,15 @@ pub enum MatterEvent {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(from = "(u64, AttributePath, Value)")]
+#[serde(from = "(NodeId, AttributePath, Value)")]
 pub struct AttributeUpdate {
-    pub node_id: u64,
+    pub node_id: NodeId,
     pub path: AttributePath,
     pub value: Value,
 }
 
-impl From<(u64, AttributePath, Value)> for AttributeUpdate {
-    fn from((node_id, path, value): (u64, AttributePath, Value)) -> Self {
+impl From<(NodeId, AttributePath, Value)> for AttributeUpdate {
+    fn from((node_id, path, value): (NodeId, AttributePath, Value)) -> Self {
         Self {
             node_id,
             path,
@@ -293,14 +318,14 @@ impl From<(u64, AttributePath, Value)> for AttributeUpdate {
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct EndpointRef {
-    pub node_id: u64,
-    pub endpoint_id: u16,
+    pub node_id: NodeId,
+    pub endpoint_id: EndpointId,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct NodeEvent {
-    pub node_id: u64,
-    pub endpoint_id: u16,
+    pub node_id: NodeId,
+    pub endpoint_id: EndpointId,
     pub cluster_id: u32,
     pub event_id: u32,
     pub event_number: u64,

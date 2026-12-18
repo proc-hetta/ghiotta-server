@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::matter::protocol::{AttributeUpdate, EndpointRef, MatterEvent, MatterNode};
+use crate::matter::protocol::{AttributeUpdate, EndpointRef, MatterEvent, MatterNode, NodeId};
 
 // Every node of the last `start_listening`, kept current by events. `seq`
 // counts every update broadcast so far, so a snapshot taken under the lock is
@@ -11,13 +11,13 @@ pub(super) struct NodeCache {
     seq: u64,
     // `Arc` so snapshots are cheap; a node is copied only when it changes
     // while a snapshot still holds it.
-    nodes: HashMap<u64, Arc<MatterNode>>,
+    nodes: HashMap<NodeId, Arc<MatterNode>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct NodeSnapshot {
     pub seq: u64,
-    pub nodes: HashMap<u64, Arc<MatterNode>>,
+    pub nodes: HashMap<NodeId, Arc<MatterNode>>,
 }
 
 #[derive(Clone, Debug)]
@@ -42,7 +42,7 @@ impl NodeCache {
         }
     }
 
-    pub(super) fn node(&self, node_id: u64) -> Option<Arc<MatterNode>> {
+    pub(super) fn node(&self, node_id: NodeId) -> Option<Arc<MatterNode>> {
         self.nodes.get(&node_id).cloned()
     }
 

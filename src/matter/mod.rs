@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod clusters;
 mod connection;
 pub mod error;
 pub mod protocol;
@@ -14,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::matter::cache::{NodeCache, NodeSnapshot, NodeUpdate};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{MatterEvent, MatterNode, Request, ServerInfo, WsCommand};
+use crate::matter::protocol::{MatterEvent, MatterNode, NodeId, Request, ServerInfo, WsCommand};
 
 // Updates a consumer can fall behind by before it gets `Lagged` and has to
 // resynchronise from a new snapshot.
@@ -143,7 +144,7 @@ impl MatterClient {
     }
 
     #[must_use]
-    pub fn node(&self, node_id: u64) -> Option<Arc<MatterNode>> {
+    pub fn node(&self, node_id: NodeId) -> Option<Arc<MatterNode>> {
         self.inner.cache().node(node_id)
     }
 }
