@@ -57,7 +57,10 @@ impl BatchedCommand {
     /// # Errors
     ///
     /// Returns an error if `command` can't be serialized.
-    pub fn new<C: ClusterCommand>(endpoint_id: EndpointId, command: &C) -> Result<Self, serde_json::Error> {
+    pub fn new<C: ClusterCommand>(
+        endpoint_id: EndpointId,
+        command: &C,
+    ) -> Result<Self, serde_json::Error> {
         Ok(Self {
             endpoint_id,
             cluster_id: C::CLUSTER_ID,

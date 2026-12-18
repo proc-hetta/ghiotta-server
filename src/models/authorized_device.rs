@@ -1,11 +1,11 @@
-use diesel::{Selectable, AsChangeset};
-use diesel::prelude::Insertable;
 use diesel::deserialize::Queryable;
 use diesel::pg::Pg;
+use diesel::prelude::Insertable;
+use diesel::{AsChangeset, Selectable};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use validator::Validate;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::schema::authorized_devices;
 

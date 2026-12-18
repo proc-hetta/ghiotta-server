@@ -17,9 +17,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::matter::cache::{NodeCache, NodeSnapshot, NodeUpdate};
 use crate::matter::clusters::{ClusterCommand, WritableAttribute};
-use crate::matter::commands::{BatchedCommand, BatchedDeviceCommands, CommandStatus, DeviceCommand, WriteAttribute};
+use crate::matter::commands::{
+    BatchedCommand, BatchedDeviceCommands, CommandStatus, DeviceCommand, WriteAttribute,
+};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{EndpointId, MatterEvent, MatterNode, NodeId, Request, ServerInfo, Status, WsCommand};
+use crate::matter::protocol::{
+    EndpointId, MatterEvent, MatterNode, NodeId, Request, ServerInfo, Status, WsCommand,
+};
 
 // Updates a consumer can fall behind by before it gets `Lagged` and has to
 // resynchronise from a new snapshot.
@@ -173,7 +177,10 @@ impl MatterClient {
         let results = self
             .call(&WriteAttribute::<A>::new(node_id, endpoint_id, value))
             .await?;
-        match results.into_iter().find(|result| result.status != Status::Success) {
+        match results
+            .into_iter()
+            .find(|result| result.status != Status::Success)
+        {
             Some(result) => Err(MatterError::Status {
                 status: result.status,
                 cluster_status: None,
@@ -250,7 +257,8 @@ impl Inner {
     }
 
     fn connected(&self, epoch: u64, server_info: ServerInfo) {
-        self.status.send_replace(ConnectionStatus::Connected(server_info));
+        self.status
+            .send_replace(ConnectionStatus::Connected(server_info));
         self.epoch.store(epoch, Ordering::Release);
     }
 

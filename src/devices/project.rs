@@ -77,7 +77,8 @@ fn endpoints(node: &MatterNode) -> BTreeSet<EndpointId> {
 
 // Whether the endpoint reports the attribute at all, even as `null`.
 fn has<A: ClusterAttribute>(node: &MatterNode, endpoint_id: EndpointId) -> bool {
-    node.attributes.contains_key(&AttributePath::of::<A>(endpoint_id))
+    node.attributes
+        .contains_key(&AttributePath::of::<A>(endpoint_id))
 }
 
 // A missing or malformed attribute is `None`; malformed ones are logged.
@@ -135,26 +136,28 @@ fn mireds_to_kelvin(mireds: u16) -> Option<u16> {
 }
 
 fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
-    Some(match attribute::<color_control::ColorMode>(node, endpoint_id)? {
-        ColorModeEnum::CurrentHueAndCurrentSaturation => {
-            let hue = attribute::<color_control::CurrentHue>(node, endpoint_id)?;
-            let saturation = attribute::<color_control::CurrentSaturation>(node, endpoint_id)?;
-            Color::Hs {
-                hue: scale(hue, 360),
-                saturation: u8::try_from(scale(saturation, 100)).unwrap_or(100),
+    Some(
+        match attribute::<color_control::ColorMode>(node, endpoint_id)? {
+            ColorModeEnum::CurrentHueAndCurrentSaturation => {
+                let hue = attribute::<color_control::CurrentHue>(node, endpoint_id)?;
+                let saturation = attribute::<color_control::CurrentSaturation>(node, endpoint_id)?;
+                Color::Hs {
+                    hue: scale(hue, 360),
+                    saturation: u8::try_from(scale(saturation, 100)).unwrap_or(100),
+                }
             }
-        }
-        ColorModeEnum::CurrentXAndCurrentY => {
-            let x = attribute::<color_control::CurrentX>(node, endpoint_id)?;
-            let y = attribute::<color_control::CurrentY>(node, endpoint_id)?;
-            Color::Xy {
-                x: cie(x),
-                y: cie(y),
+            ColorModeEnum::CurrentXAndCurrentY => {
+                let x = attribute::<color_control::CurrentX>(node, endpoint_id)?;
+                let y = attribute::<color_control::CurrentY>(node, endpoint_id)?;
+                Color::Xy {
+                    x: cie(x),
+                    y: cie(y),
+                }
             }
-        }
-        ColorModeEnum::ColorTemperatureMireds => Color::Temperature,
-        ColorModeEnum::Other(_) => return None,
-    })
+            ColorModeEnum::ColorTemperatureMireds => Color::Temperature,
+            ColorModeEnum::Other(_) => return None,
+        },
+    )
 }
 
 // 0–254 → 0–`to`, rounded.

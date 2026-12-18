@@ -7,11 +7,13 @@ use diesel::{QueryDsl, SelectableHelper};
 use diesel_async::RunQueryDsl;
 
 use crate::errors::ApiError;
-use crate::models::authorized_device::{AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice};
-use crate::responses::Created;
-use crate::{ApiResult, AppState};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
+use crate::models::authorized_device::{
+    AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice,
+};
+use crate::responses::Created;
 use crate::schema::authorized_devices;
+use crate::{ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_authorized_devices(
@@ -37,7 +39,11 @@ pub async fn create_authorized_device(
         .returning(AuthorizedDevice::as_select())
         .get_result(&mut db)
         .await?;
-    Ok(Created::new(format!("/api/v1/authorized_devices/{}", authorized_device.id)).body(Json(authorized_device)))
+    Ok(Created::new(format!(
+        "/api/v1/authorized_devices/{}",
+        authorized_device.id
+    ))
+    .body(Json(authorized_device)))
 }
 
 #[api_route(GET "/{id}" with AppState)]
@@ -62,9 +68,7 @@ pub async fn update_authorized_device(
     mut db: PgConnection,
     Valid(Json(authorized_device)): Valid<Json<PatchAuthorizedDevice>>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    diesel::update(
-            authorized_devices::table.find(id)
-        )
+    diesel::update(authorized_devices::table.find(id))
         .set(authorized_device)
         .returning(AuthorizedDevice::as_select())
         .get_result(&mut db)
@@ -79,9 +83,7 @@ pub async fn delete_authorized_device(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<NoContent> {
-    diesel::delete(
-        authorized_devices::table.find(id)
-    )
+    diesel::delete(authorized_devices::table.find(id))
         .execute(&mut db)
         .await
         .map(|_| NoContent)
@@ -89,7 +91,10 @@ pub async fn delete_authorized_device(
 }
 
 #[api_route(GET "/self" with AppState)]
-#[expect(clippy::unused_async, reason = "#[api_route] requires an async handler")]
+#[expect(
+    clippy::unused_async,
+    reason = "#[api_route] requires an async handler"
+)]
 pub async fn get_self_authorized_device(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
 ) -> ApiResult<Json<AuthorizedDevice>> {

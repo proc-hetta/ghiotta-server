@@ -3,7 +3,6 @@ extern crate tracing;
 #[macro_use]
 extern crate indexmap;
 
-pub mod schema;
 pub mod devices;
 pub mod errors;
 pub mod extractors;
@@ -11,6 +10,7 @@ pub mod matter;
 pub mod models;
 pub mod responses;
 mod routes;
+pub mod schema;
 
 use std::time::Duration;
 
@@ -23,8 +23,8 @@ use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use deadpool::managed::Pool;
 use deadpool::Runtime::Tokio1;
+use deadpool::managed::Pool;
 use diesel::sql_types::Text;
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::deadpool::{Hook, HookError, Object};
@@ -197,10 +197,7 @@ pub async fn make_server(
         shutdown,
     };
 
-    let router = finish_router(
-        ApiRouter::new().nest("/api/v1", routes::router()),
-        state,
-    );
+    let router = finish_router(ApiRouter::new().nest("/api/v1", routes::router()), state);
 
     Ok(router.into_make_service_with_connect_info::<SocketAddr>())
 }

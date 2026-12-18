@@ -223,7 +223,11 @@ impl AttributePath {
 
 impl fmt::Display for AttributePath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}/{}", self.endpoint_id, self.cluster_id, self.attribute_id)
+        write!(
+            f,
+            "{}/{}/{}",
+            self.endpoint_id, self.cluster_id, self.attribute_id
+        )
     }
 }
 

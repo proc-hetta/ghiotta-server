@@ -8,16 +8,16 @@ use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use deadpool::managed::Pool;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
+use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use http::StatusCode;
 use shrinkwraprs::Shrinkwrap;
 use uuid::Uuid;
 
-use crate::{ApiResult, AppState};
 use crate::errors::ApiError;
 use crate::models::authorized_device::AuthorizedDevice;
 use crate::schema::authorized_devices;
+use crate::{ApiResult, AppState};
 
 #[derive(Shrinkwrap, OperationIo)]
 #[shrinkwrap(mutable, unsafe_ignore_visibility)]
@@ -26,7 +26,7 @@ pub struct PgConnection(deadpool::managed::Object<AsyncDieselConnectionManager<A
 
 impl<S> FromRequestParts<S> for PgConnection
 where
-    Pool::<AsyncDieselConnectionManager<AsyncPgConnection>>: FromRef<S>,
+    Pool<AsyncDieselConnectionManager<AsyncPgConnection>>: FromRef<S>,
     S: std::marker::Sync,
 {
     type Rejection = ApiError;
@@ -104,11 +104,7 @@ pub struct AuthorizedDeviceToken {
 }
 
 impl FromToken<AppState> for AuthorizedDeviceToken {
-    async fn from_token(
-        parts: &mut Parts,
-        state: &AppState,
-        token: &str,
-    ) -> ApiResult<Self> {
+    async fn from_token(parts: &mut Parts, state: &AppState, token: &str) -> ApiResult<Self> {
         let token = Uuid::parse_str(token).map_err(|_| ApiError::Api(StatusCode::UNAUTHORIZED))?;
         let mut db = PgConnection::from_request_parts(parts, state).await?;
         let authorized_device = authorized_devices::table
@@ -131,11 +127,7 @@ pub struct AdminToken {
 }
 
 impl FromToken<AppState> for AdminToken {
-    async fn from_token(
-        parts: &mut Parts,
-        state: &AppState,
-        token: &str,
-    ) -> ApiResult<Self> {
+    async fn from_token(parts: &mut Parts, state: &AppState, token: &str) -> ApiResult<Self> {
         let authorized_device = AuthorizedDeviceToken::from_token(parts, state, token)
             .await?
             .authorized_device;

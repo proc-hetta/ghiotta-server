@@ -2,7 +2,9 @@ use num_enum::{FromPrimitive, IntoPrimitive};
 use serde::{Deserialize, Serialize};
 
 // Matter device types (Descriptor `DeviceTypeList`), as far as we use them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, FromPrimitive, IntoPrimitive, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, FromPrimitive, IntoPrimitive, Serialize, Deserialize,
+)]
 #[serde(from = "u32", into = "u32")]
 #[repr(u32)]
 pub enum DeviceType {

@@ -64,9 +64,11 @@ impl From<&ConnectionStatus> for MatterStatus {
             ConnectionStatus::Connected(info) => {
                 (MatterConnectionState::Connected, None, Some(info.into()))
             }
-            ConnectionStatus::Disconnected(reason) => {
-                (MatterConnectionState::Disconnected, Some(reason.clone()), None)
-            }
+            ConnectionStatus::Disconnected(reason) => (
+                MatterConnectionState::Disconnected,
+                Some(reason.clone()),
+                None,
+            ),
             ConnectionStatus::Incompatible(info) => {
                 (MatterConnectionState::Incompatible, None, Some(info.into()))
             }
@@ -80,7 +82,10 @@ impl From<&ConnectionStatus> for MatterStatus {
 }
 
 #[api_route(GET "/status" with AppState)]
-#[expect(clippy::unused_async, reason = "#[api_route] requires an async handler")]
+#[expect(
+    clippy::unused_async,
+    reason = "#[api_route] requires an async handler"
+)]
 pub async fn get_matter_status(
     _: TokenSession<AdminToken>,
     State(matter): State<MatterClient>,

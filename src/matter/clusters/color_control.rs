@@ -8,7 +8,9 @@ use crate::matter::clusters::{ClusterCommand, attribute, tenths};
 
 pub const CLUSTER_ID: u32 = 0x0300;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, IntoPrimitive, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, IntoPrimitive, Serialize, Deserialize,
+)]
 #[serde(from = "u8", into = "u8")]
 #[repr(u8)]
 pub enum ColorModeEnum {

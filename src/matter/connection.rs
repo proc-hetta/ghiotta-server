@@ -9,7 +9,9 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{Incoming, MatterEvent, Request, ServerInfo, StartListening, WsCommand};
+use crate::matter::protocol::{
+    Incoming, MatterEvent, Request, ServerInfo, StartListening, WsCommand,
+};
 use crate::matter::{ConnectionStatus, Inner, Outgoing};
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
@@ -86,7 +88,9 @@ pub(super) async fn run(
             break;
         }
     }
-    inner.disconnected(ConnectionStatus::Disconnected(String::from("shutting down")));
+    inner.disconnected(ConnectionStatus::Disconnected(String::from(
+        "shutting down",
+    )));
     info!("matterjs-server connection stopped");
 }
 
@@ -117,11 +121,12 @@ async fn session(
     outgoing: &mut mpsc::Receiver<Outgoing>,
     backoff: &mut Duration,
 ) -> SessionEnd {
-    let mut socket = match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(inner, url, epoch)).await {
-        Ok(Ok(socket)) => socket,
-        Ok(Err(end)) => return end,
-        Err(_) => return SessionEnd::HandshakeTimeout,
-    };
+    let mut socket =
+        match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(inner, url, epoch)).await {
+            Ok(Ok(socket)) => socket,
+            Ok(Err(end)) => return end,
+            Err(_) => return SessionEnd::HandshakeTimeout,
+        };
     *backoff = MIN_BACKOFF;
 
     let mut ping = tokio::time::interval(PING_INTERVAL);
@@ -169,7 +174,11 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
 
     let mut server_info = match next_incoming(&mut socket).await? {
         Incoming::ServerInfo(info) => info,
-        other => return Err(SessionEnd::Handshake(format!("expected server_info, got {other:?}"))),
+        other => {
+            return Err(SessionEnd::Handshake(format!(
+                "expected server_info, got {other:?}"
+            )));
+        }
     };
     info!("matterjs-server info: {server_info:?}");
     if !server_info.is_compatible() {
@@ -189,8 +198,9 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
         match next_incoming(&mut socket).await? {
             Incoming::Success(response) if response.message_id == message_id => {
                 let nodes: <StartListening as WsCommand>::Response =
-                    serde_json::from_value(response.result)
-                        .map_err(|e| SessionEnd::Handshake(format!("bad start_listening result: {e}")))?;
+                    serde_json::from_value(response.result).map_err(|e| {
+                        SessionEnd::Handshake(format!("bad start_listening result: {e}"))
+                    })?;
                 break nodes;
             }
             Incoming::Error(response) if response.message_id == message_id => {
@@ -199,7 +209,9 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
                     MatterError::from(response)
                 )));
             }
-            Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
+            Incoming::Event(MatterEvent::ServerShutdown(_)) => {
+                return Err(SessionEnd::ServerShutdown);
+            }
             Incoming::Event(event) => {
                 if let MatterEvent::ServerInfoUpdated(info) = &event {
                     info!("matterjs-server info updated: {info:?}");
@@ -230,7 +242,10 @@ async fn next_incoming(socket: &mut Socket) -> Result<Incoming, SessionEnd> {
         match socket.next().await {
             Some(Ok(Message::Text(text))) => match serde_json::from_str(text.as_str()) {
                 Ok(incoming) => return Ok(incoming),
-                Err(e) => warn!("Unparseable frame from matterjs-server: {e}: {}", truncate(text.as_str())),
+                Err(e) => warn!(
+                    "Unparseable frame from matterjs-server: {e}: {}",
+                    truncate(text.as_str())
+                ),
             },
             Some(Ok(Message::Close(_))) | None => return Err(SessionEnd::Closed),
             Some(Ok(_)) => {}
@@ -244,7 +259,10 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Ok(incoming) => incoming,
         Err(e) => {
             // A response we can't parse leaves its request to time out.
-            warn!("Unparseable frame from matterjs-server: {e}: {}", truncate(text));
+            warn!(
+                "Unparseable frame from matterjs-server: {e}: {}",
+                truncate(text)
+            );
             return Ok(());
         }
     };
@@ -263,7 +281,9 @@ fn handle_event(inner: &Inner, event: MatterEvent) {
     trace!("matterjs-server event: {event:?}");
     if let MatterEvent::ServerInfoUpdated(info) = &event {
         info!("matterjs-server info updated: {info:?}");
-        inner.status.send_replace(ConnectionStatus::Connected(info.clone()));
+        inner
+            .status
+            .send_replace(ConnectionStatus::Connected(info.clone()));
     }
     inner.apply(event);
 }

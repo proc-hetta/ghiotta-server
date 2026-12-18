@@ -27,8 +27,12 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
             Self::Api(status) => *status,
-            Self::Diesel(NotFound) | Self::Device(DeviceError::NotFound(_)) => StatusCode::NOT_FOUND,
-            Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => StatusCode::CONFLICT,
+            Self::Diesel(NotFound) | Self::Device(DeviceError::NotFound(_)) => {
+                StatusCode::NOT_FOUND
+            }
+            Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => {
+                StatusCode::CONFLICT
+            }
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Matter(e) => matter_error_status(e),
@@ -87,7 +91,9 @@ fn matter_error_status(e: &MatterError) -> StatusCode {
             ..
         } if device_status(*status) != StatusCode::BAD_GATEWAY => device_status(*status),
         MatterError::Server { code, .. } => match code {
-            ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             ErrorCode::NodeNotExists => StatusCode::NOT_FOUND,
             ErrorCode::InvalidArguments | ErrorCode::InvalidCommand => {
                 StatusCode::INTERNAL_SERVER_ERROR

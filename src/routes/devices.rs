@@ -8,7 +8,10 @@ use crate::extractors::{AuthorizedDeviceToken, TokenSession};
 use crate::{ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
-#[expect(clippy::unused_async, reason = "#[api_route] requires an async handler")]
+#[expect(
+    clippy::unused_async,
+    reason = "#[api_route] requires an async handler"
+)]
 pub async fn get_devices(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -17,7 +20,10 @@ pub async fn get_devices(
 }
 
 #[api_route(GET "/{id}" with AppState)]
-#[expect(clippy::unused_async, reason = "#[api_route] requires an async handler")]
+#[expect(
+    clippy::unused_async,
+    reason = "#[api_route] requires an async handler"
+)]
 pub async fn get_device(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
