@@ -5,6 +5,7 @@ use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
 use http::StatusCode;
 
+use crate::devices::DeviceError;
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{ErrorCode, Status};
 
@@ -18,13 +19,15 @@ pub enum ApiError {
     PoolError(#[from] PoolError),
     #[error("matter error: {0}")]
     Matter(#[from] MatterError),
+    #[error("device error: {0}")]
+    Device(#[from] DeviceError),
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
             Self::Api(status) => *status,
-            Self::Diesel(NotFound) => StatusCode::NOT_FOUND,
+            Self::Diesel(NotFound) | Self::Device(DeviceError::NotFound(_)) => StatusCode::NOT_FOUND,
             Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => StatusCode::CONFLICT,
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,

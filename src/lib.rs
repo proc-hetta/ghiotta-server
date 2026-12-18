@@ -4,6 +4,7 @@ extern crate tracing;
 extern crate indexmap;
 
 pub mod schema;
+pub mod devices;
 pub mod errors;
 pub mod extractors;
 pub mod matter;

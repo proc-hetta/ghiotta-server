@@ -2,6 +2,7 @@ pub mod cache;
 pub mod clusters;
 pub mod commands;
 mod connection;
+pub mod device_types;
 pub mod error;
 pub mod protocol;
 
@@ -193,6 +194,16 @@ impl MatterClient {
         let cache = self.inner.cache();
         let updates = self.inner.updates.subscribe();
         (cache.snapshot(), updates)
+    }
+
+    #[must_use]
+    pub fn nodes(&self) -> HashMap<NodeId, Arc<MatterNode>> {
+        self.inner.cache().snapshot().nodes
+    }
+
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        matches!(*self.inner.status.borrow(), ConnectionStatus::Connected(_))
     }
 
     #[must_use]
