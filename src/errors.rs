@@ -38,6 +38,7 @@ impl IntoResponse for ApiError {
             Self::Device(DeviceError::Unsupported(_) | DeviceError::InvalidValue(_)) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
+            Self::Device(DeviceError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Matter(e) | Self::Device(DeviceError::Matter(e)) => matter_error_status(e),
         };
         if status.is_client_error() {

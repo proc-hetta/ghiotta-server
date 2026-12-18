@@ -1,18 +1,20 @@
 mod actions;
+mod hub;
 pub mod project;
 mod units;
 
 use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
-use axum::extract::FromRef;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeFromStr, SerializeDisplay};
 use strum::{EnumDiscriminants, EnumIter};
+use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
 
-use crate::AppState;
 use crate::matter::MatterClient;
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{EndpointId, NodeId};
@@ -154,47 +156,71 @@ pub enum DeviceError {
     Unsupported(ActionKind),
     #[error("invalid value: {0}")]
     InvalidValue(String),
+    #[error("the device hub has stopped")]
+    Unavailable,
     #[error(transparent)]
     Matter(#[from] MatterError),
 }
 
-// What routes use to reach devices. For now devices are projected on demand
-// from the Matter node cache; a hub with its own change feed comes with SSE.
+// Every device up to `seq`; updates after it follow on the receiver.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct DeviceSnapshot {
+    pub seq: u64,
+    // matterjs-server is connected.
+    pub connected: bool,
+    pub devices: Vec<DeviceState>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DeviceUpdate {
+    pub seq: u64,
+    pub kind: DeviceUpdateKind,
+}
+
+// Full states, not deltas: a client replaces what it holds.
+#[derive(Clone, Debug)]
+pub enum DeviceUpdateKind {
+    Changed(DeviceState),
+    Removed(DeviceId),
+    Connection { connected: bool },
+}
+
+// What routes use to reach devices: a cheap `Clone` handle to the device hub,
+// whose task keeps every device current from the Matter node cache.
 #[derive(Clone)]
 pub struct Devices {
     matter: MatterClient,
-}
-
-impl FromRef<AppState> for Devices {
-    fn from_ref(state: &AppState) -> Self {
-        Self {
-            matter: state.matter.clone(),
-        }
-    }
+    hub: Arc<hub::Hub>,
 }
 
 impl Devices {
     #[must_use]
+    pub fn spawn(matter: MatterClient, shutdown: CancellationToken) -> Self {
+        let hub = hub::Hub::spawn(matter.clone(), shutdown);
+        Self { matter, hub }
+    }
+
+    #[must_use]
     pub fn all(&self) -> Vec<DeviceState> {
-        let connected = self.matter.is_connected();
-        let mut devices: Vec<_> = self
-            .matter
-            .nodes()
-            .values()
-            .flat_map(|node| project::devices(node, connected))
-            .collect();
-        devices.sort_by_key(|device| device.id);
-        devices
+        self.hub.all()
     }
 
     /// # Errors
     ///
     /// Returns [`DeviceError::NotFound`] if no supported device has this id.
     pub fn get(&self, id: DeviceId) -> Result<DeviceState, DeviceError> {
-        self.matter
-            .node(id.node_id)
-            .and_then(|node| project::device(&node, id.endpoint_id, self.matter.is_connected()))
-            .ok_or(DeviceError::NotFound(id))
+        self.hub.get(id).ok_or(DeviceError::NotFound(id))
+    }
+
+    // The snapshot holds everything up to its `seq`; the receiver gets every
+    // update after it.
+    /// # Errors
+    ///
+    /// Returns [`DeviceError::Unavailable`] if the hub has stopped.
+    pub fn watch(
+        &self,
+    ) -> Result<(DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>), DeviceError> {
+        self.hub.watch().ok_or(DeviceError::Unavailable)
     }
 
     // Returns once the device has accepted the command; the new state follows

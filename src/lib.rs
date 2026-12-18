@@ -40,6 +40,7 @@ use tower::ServiceBuilder;
 use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
+use crate::devices::Devices;
 use crate::errors::ApiError;
 use crate::matter::MatterClient;
 
@@ -78,6 +79,7 @@ pub struct AppState {
     pub db_pool: PgPool,
     pub http_client: reqwest::Client,
     pub matter: MatterClient,
+    pub devices: Devices,
     pub shutdown: CancellationToken,
 }
 
@@ -189,11 +191,13 @@ pub async fn make_server(
         shutdown.child_token(),
     );
 
+    let devices = Devices::spawn(matter.clone(), shutdown.child_token());
     let state = AppState {
         config,
         db_pool: db_pool.clone(),
         http_client,
         matter,
+        devices,
         shutdown,
     };
 
