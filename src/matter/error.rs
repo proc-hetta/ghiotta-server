@@ -16,6 +16,13 @@ pub enum MatterError {
         status: Option<Status>,
         cluster_status: Option<u8>,
     },
+    // The request succeeded but the device refused it, e.g. a
+    // `write_attribute` result with a non-success status.
+    #[error("device answered with status {status:?} (cluster status {cluster_status:?})")]
+    Status {
+        status: Status,
+        cluster_status: Option<u8>,
+    },
     #[error("unexpected data from matterjs-server: {0}")]
     Protocol(#[from] serde_json::Error),
 }

@@ -78,19 +78,28 @@ fn matter_error_status(e: &MatterError) -> StatusCode {
         MatterError::Disconnected => StatusCode::SERVICE_UNAVAILABLE,
         MatterError::Timeout => StatusCode::GATEWAY_TIMEOUT,
         MatterError::Protocol(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        MatterError::Server { code, status, .. } => match (code, status) {
-            (_, Some(Status::ConstraintError)) => StatusCode::UNPROCESSABLE_ENTITY,
-            (_, Some(Status::Timeout)) => StatusCode::GATEWAY_TIMEOUT,
-            (_, Some(Status::Busy)) => StatusCode::SERVICE_UNAVAILABLE,
-            (ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving, _) => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
-            (ErrorCode::NodeNotExists, _) => StatusCode::NOT_FOUND,
-            (ErrorCode::InvalidArguments | ErrorCode::InvalidCommand, _) => {
+        MatterError::Status { status, .. } => device_status(*status),
+        MatterError::Server {
+            status: Some(status),
+            ..
+        } if device_status(*status) != StatusCode::BAD_GATEWAY => device_status(*status),
+        MatterError::Server { code, .. } => match code {
+            ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::NodeNotExists => StatusCode::NOT_FOUND,
+            ErrorCode::InvalidArguments | ErrorCode::InvalidCommand => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
             _ => StatusCode::BAD_GATEWAY,
         },
+    }
+}
+
+fn device_status(status: Status) -> StatusCode {
+    match status {
+        Status::ConstraintError => StatusCode::UNPROCESSABLE_ENTITY,
+        Status::Timeout => StatusCode::GATEWAY_TIMEOUT,
+        Status::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_GATEWAY,
     }
 }
 

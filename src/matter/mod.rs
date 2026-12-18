@@ -1,5 +1,6 @@
 pub mod cache;
 pub mod clusters;
+pub mod commands;
 mod connection;
 pub mod error;
 pub mod protocol;
@@ -14,8 +15,10 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::matter::cache::{NodeCache, NodeSnapshot, NodeUpdate};
+use crate::matter::clusters::{ClusterCommand, WritableAttribute};
+use crate::matter::commands::{BatchedCommand, BatchedDeviceCommands, CommandStatus, DeviceCommand, WriteAttribute};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{MatterEvent, MatterNode, NodeId, Request, ServerInfo, WsCommand};
+use crate::matter::protocol::{EndpointId, MatterEvent, MatterNode, NodeId, Request, ServerInfo, Status, WsCommand};
 
 // Updates a consumer can fall behind by before it gets `Lagged` and has to
 // resynchronise from a new snapshot.
@@ -127,6 +130,55 @@ impl MatterClient {
             .map_err(|_| MatterError::Timeout)?
             .map_err(|_| MatterError::Disconnected)??;
         Ok(serde_json::from_value(result)?)
+    }
+
+    /// # Errors
+    ///
+    /// Same as [`MatterClient::call`].
+    pub async fn invoke<C: ClusterCommand>(
+        &self,
+        node_id: NodeId,
+        endpoint_id: EndpointId,
+        command: &C,
+    ) -> Result<C::Response, MatterError> {
+        self.call(&DeviceCommand::new(node_id, endpoint_id, command))
+            .await
+    }
+
+    // One status per command, in order; the caller decides what a partial
+    // failure means.
+    /// # Errors
+    ///
+    /// Same as [`MatterClient::call`].
+    pub async fn invoke_batch(
+        &self,
+        node_id: NodeId,
+        commands: Vec<BatchedCommand>,
+    ) -> Result<Vec<CommandStatus>, MatterError> {
+        self.call(&BatchedDeviceCommands { node_id, commands })
+            .await
+    }
+
+    /// # Errors
+    ///
+    /// Same as [`MatterClient::call`], and [`MatterError::Status`] if the
+    /// device refuses the write.
+    pub async fn write_attribute<A: WritableAttribute>(
+        &self,
+        node_id: NodeId,
+        endpoint_id: EndpointId,
+        value: &A::Value,
+    ) -> Result<(), MatterError> {
+        let results = self
+            .call(&WriteAttribute::<A>::new(node_id, endpoint_id, value))
+            .await?;
+        match results.into_iter().find(|result| result.status != Status::Success) {
+            Some(result) => Err(MatterError::Status {
+                status: result.status,
+                cluster_status: None,
+            }),
+            None => Ok(()),
+        }
     }
 
     #[must_use]

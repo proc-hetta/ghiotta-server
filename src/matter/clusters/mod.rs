@@ -1,10 +1,24 @@
 pub mod color_control;
 pub mod descriptor;
+pub mod identify;
 pub mod level_control;
 pub mod on_off;
 
-use serde::Serialize;
+use std::time::Duration;
+
 use serde::de::DeserializeOwned;
+use serde::{Serialize, Serializer};
+
+// A Matter cluster command. The struct's fields are the command's payload,
+// serialized with matter.js (camelCase) field names. Commands without fields
+// are empty braced structs, so they serialize as `{}` rather than `null`.
+pub trait ClusterCommand: Serialize + Sync {
+    const CLUSTER_ID: u32;
+    // matter.js command name, e.g. "moveToLevelWithOnOff".
+    const NAME: &'static str;
+    // `()` for status-only commands (the result is `null`).
+    type Response: DeserializeOwned;
+}
 
 // A Matter attribute, used as a type: `node.attribute::<on_off::OnOff>(ep)`.
 // IDs and value types come from the reference data model.
@@ -39,3 +53,29 @@ macro_rules! attribute {
 }
 
 use attribute;
+
+// Matter times on the wire. Rounded to the nearest unit and capped: 0xFFFF is
+// the "null" value of nullable 16-bit fields, so tenths stop at 0xFFFE.
+const MAX_TENTHS: u128 = 0xFFFE;
+
+fn to_tenths(duration: Duration) -> u16 {
+    let tenths = duration.as_millis().saturating_add(50) / 100;
+    u16::try_from(tenths.min(MAX_TENTHS)).unwrap_or(u16::MAX)
+}
+
+fn tenths<S: Serializer>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u16(to_tenths(*duration))
+}
+
+#[expect(clippy::ref_option, reason = "signature required by `serialize_with`")]
+fn optional_tenths<S: Serializer>(duration: &Option<Duration>, serializer: S) -> Result<S::Ok, S::Error> {
+    match duration {
+        Some(duration) => serializer.serialize_some(&to_tenths(*duration)),
+        None => serializer.serialize_none(),
+    }
+}
+
+fn seconds<S: Serializer>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error> {
+    let seconds = duration.as_millis().saturating_add(500) / 1000;
+    serializer.serialize_u16(u16::try_from(seconds).unwrap_or(u16::MAX))
+}

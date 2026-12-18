@@ -972,6 +972,7 @@ dependencies = [
  "axum-server",
  "axum-typed-routing",
  "axum-valid",
+ "bitflags 2.13.2",
  "deadpool",
  "diesel",
  "diesel-async",
