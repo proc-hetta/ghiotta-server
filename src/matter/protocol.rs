@@ -236,6 +236,23 @@ pub struct MatterNode {
     pub attributes: HashMap<AttributePath, Value>,
 }
 
+impl MatterNode {
+    /// # Errors
+    ///
+    /// Returns an error if the attribute's value can't be deserialized as `T`.
+    pub fn attribute<T: DeserializeOwned>(
+        &self,
+        endpoint_id: u16,
+        cluster_id: u32,
+        attribute_id: u32,
+    ) -> Result<Option<T>, serde_json::Error> {
+        self.attributes
+            .get(&AttributePath::new(endpoint_id, cluster_id, attribute_id))
+            .map(T::deserialize)
+            .transpose()
+    }
+}
+
 // Unknown events are caught by `Incoming::UnknownEvent`, not here: with
 // adjacent tagging, `#[serde(other)]` only works on a unit variant and reads
 // `data` as `()`, so an unknown event with data (e.g.

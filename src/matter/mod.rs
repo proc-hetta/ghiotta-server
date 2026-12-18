@@ -1,18 +1,24 @@
+pub mod cache;
 mod connection;
 pub mod error;
 pub mod protocol;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
+use crate::matter::cache::{NodeCache, NodeSnapshot, NodeUpdate};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{Request, ServerInfo, WsCommand};
+use crate::matter::protocol::{MatterEvent, MatterNode, Request, ServerInfo, WsCommand};
+
+// Updates a consumer can fall behind by before it gets `Lagged` and has to
+// resynchronise from a new snapshot.
+const UPDATES_CAPACITY: usize = 1024;
 
 #[derive(Clone, Debug)]
 pub enum ConnectionStatus {
@@ -41,6 +47,10 @@ struct Inner {
     epoch: AtomicU64,
     status: watch::Sender<ConnectionStatus>,
     request_timeout: Duration,
+    // std RwLock: never held across an `.await`. Updates are broadcast while
+    // the write lock is held, so `watch()` gets no gap and no overlap.
+    cache: RwLock<NodeCache>,
+    updates: broadcast::Sender<Arc<NodeUpdate>>,
 }
 
 struct Outgoing {
@@ -60,6 +70,8 @@ impl MatterClient {
             epoch: AtomicU64::new(0),
             status: watch::Sender::new(ConnectionStatus::Connecting),
             request_timeout,
+            cache: RwLock::new(NodeCache::default()),
+            updates: broadcast::Sender::new(UPDATES_CAPACITY),
         });
         tokio::spawn(connection::run(
             Arc::clone(&inner),
@@ -120,6 +132,20 @@ impl MatterClient {
     pub fn status(&self) -> watch::Receiver<ConnectionStatus> {
         self.inner.status.subscribe()
     }
+
+    // The snapshot holds everything up to its `seq`; the receiver gets every
+    // update after it. The cache keeps its last state while disconnected.
+    #[must_use]
+    pub fn watch(&self) -> (NodeSnapshot, broadcast::Receiver<Arc<NodeUpdate>>) {
+        let cache = self.inner.cache();
+        let updates = self.inner.updates.subscribe();
+        (cache.snapshot(), updates)
+    }
+
+    #[must_use]
+    pub fn node(&self, node_id: u64) -> Option<Arc<MatterNode>> {
+        self.inner.cache().node(node_id)
+    }
 }
 
 impl Inner {
@@ -136,6 +162,27 @@ impl Inner {
             // The caller may have given up already; nothing to do then.
             let _ = slot.send(result);
         }
+    }
+
+    fn cache(&self) -> RwLockReadGuard<'_, NodeCache> {
+        self.cache.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn cache_mut(&self) -> RwLockWriteGuard<'_, NodeCache> {
+        self.cache.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn resync(&self, nodes: Vec<MatterNode>) {
+        let mut cache = self.cache_mut();
+        let update = cache.replace(nodes);
+        // Fails only when nobody is subscribed.
+        let _ = self.updates.send(Arc::new(update));
+    }
+
+    fn apply(&self, event: MatterEvent) {
+        let mut cache = self.cache_mut();
+        let update = cache.apply(event);
+        let _ = self.updates.send(Arc::new(update));
     }
 
     fn connected(&self, epoch: u64, server_info: ServerInfo) {

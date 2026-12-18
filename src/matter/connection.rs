@@ -167,7 +167,7 @@ async fn session(
 async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, SessionEnd> {
     let (mut socket, _) = tokio_tungstenite::connect_async(url).await?;
 
-    let server_info = match next_incoming(&mut socket).await? {
+    let mut server_info = match next_incoming(&mut socket).await? {
         Incoming::ServerInfo(info) => info,
         other => return Err(SessionEnd::Handshake(format!("expected server_info, got {other:?}"))),
     };
@@ -181,19 +181,17 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
         .map_err(|e| SessionEnd::Handshake(e.to_string()))?;
     socket.send(Message::text(frame)).await?;
 
-    loop {
+    // Events can arrive before the `start_listening` response. They are applied
+    // after the nodes it returns; applying one that the nodes already include
+    // changes nothing.
+    let mut early_events = Vec::new();
+    let nodes = loop {
         match next_incoming(&mut socket).await? {
             Incoming::Success(response) if response.message_id == message_id => {
                 let nodes: <StartListening as WsCommand>::Response =
                     serde_json::from_value(response.result)
                         .map_err(|e| SessionEnd::Handshake(format!("bad start_listening result: {e}")))?;
-                info!(
-                    "Connected to matterjs-server {} (schema {}), {} nodes",
-                    server_info.sdk_version.as_deref().unwrap_or("?"),
-                    server_info.schema_version,
-                    nodes.len()
-                );
-                break;
+                break nodes;
             }
             Incoming::Error(response) if response.message_id == message_id => {
                 return Err(SessionEnd::Handshake(format!(
@@ -201,10 +199,28 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
                     MatterError::from(response)
                 )));
             }
+            Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
+            Incoming::Event(event) => {
+                if let MatterEvent::ServerInfoUpdated(info) = &event {
+                    info!("matterjs-server info updated: {info:?}");
+                    server_info = info.clone();
+                }
+                early_events.push(event);
+            }
             other => debug!("Ignoring frame during handshake: {other:?}"),
         }
-    }
+    };
 
+    info!(
+        "Connected to matterjs-server {} (schema {}), {} nodes",
+        server_info.sdk_version.as_deref().unwrap_or("?"),
+        server_info.schema_version,
+        nodes.len()
+    );
+    inner.resync(nodes);
+    for event in early_events {
+        inner.apply(event);
+    }
     inner.connected(epoch, server_info);
     Ok(socket)
 }
@@ -236,16 +252,20 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Incoming::Success(response) => inner.complete(response.message_id, Ok(response.result)),
         Incoming::Error(response) => inner.complete(response.message_id, Err(response.into())),
         Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
-        Incoming::Event(MatterEvent::ServerInfoUpdated(info)) => {
-            info!("matterjs-server info updated: {info:?}");
-            inner.status.send_replace(ConnectionStatus::Connected(info));
-        }
-        // Applied to the node cache in the next step.
-        Incoming::Event(event) => trace!("matterjs-server event: {event:?}"),
+        Incoming::Event(event) => handle_event(inner, event),
         Incoming::UnknownEvent { event } => debug!("Ignoring matterjs-server event {event}"),
         Incoming::ServerInfo(_) => debug!("Ignoring unexpected server_info"),
     }
     Ok(())
+}
+
+fn handle_event(inner: &Inner, event: MatterEvent) {
+    trace!("matterjs-server event: {event:?}");
+    if let MatterEvent::ServerInfoUpdated(info) = &event {
+        info!("matterjs-server info updated: {info:?}");
+        inner.status.send_replace(ConnectionStatus::Connected(info.clone()));
+    }
+    inner.apply(event);
 }
 
 fn drop_frame(inner: &Inner, frame: &Outgoing) {
