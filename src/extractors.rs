@@ -109,6 +109,8 @@ impl FromToken<AppState> for AuthorizedDeviceToken {
         let mut db = PgConnection::from_request_parts(parts, state).await?;
         let authorized_device = authorized_devices::table
             .filter(authorized_devices::token.eq(token))
+            // A disabled device is treated like an unknown token.
+            .filter(authorized_devices::enabled)
             .select(AuthorizedDevice::as_select())
             .get_result(&mut db)
             .await

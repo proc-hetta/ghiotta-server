@@ -40,7 +40,7 @@ pub async fn create_authorized_device(
         .get_result(&mut db)
         .await?;
     Ok(Created::new(format!(
-        "/api/v1/authorized_devices/{}",
+        "/api/v1/authorized-devices/{}",
         authorized_device.id
     ))
     .body(Json(authorized_device)))

@@ -4,6 +4,7 @@ use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
 use http::StatusCode;
+use problem_details::ProblemDetails;
 
 use crate::devices::DeviceError;
 use crate::matter::error::MatterError;
@@ -21,6 +22,9 @@ pub enum ApiError {
     Matter(#[from] MatterError),
     #[error("device error: {0}")]
     Device(#[from] DeviceError),
+    // A request the handler rejects after parsing it, with the reason.
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
 }
 
 impl IntoResponse for ApiError {
@@ -40,7 +44,8 @@ impl IntoResponse for ApiError {
                 DeviceError::Unsupported(_)
                 | DeviceError::InvalidValue(_)
                 | DeviceError::Offline(_),
-            ) => StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            | Self::InvalidRequest(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Device(DeviceError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Matter(e) | Self::Device(DeviceError::Matter(e)) => matter_error_status(e),
         };
@@ -49,7 +54,29 @@ impl IntoResponse for ApiError {
         } else {
             error!("{self}");
         }
-        status.into_response()
+        let problem = ProblemDetails::from_status_code(status);
+        match self.detail(status) {
+            Some(detail) => problem.with_detail(detail).into_response(),
+            None => problem.into_response(),
+        }
+    }
+}
+
+impl ApiError {
+    // What the client is told beyond the status. Server errors say nothing
+    // more: their details stay in the log.
+    fn detail(&self, status: StatusCode) -> Option<String> {
+        if !status.is_client_error() {
+            return None;
+        }
+        match self {
+            Self::Api(_) | Self::Diesel(NotFound) | Self::PoolError(_) => None,
+            // Postgres's message names internal constraints.
+            Self::Diesel(_) => Some(String::from("already in use by another entry")),
+            Self::Matter(e) => Some(e.to_string()),
+            Self::Device(e) => Some(e.to_string()),
+            Self::InvalidRequest(message) => Some(message.clone()),
+        }
     }
 }
 

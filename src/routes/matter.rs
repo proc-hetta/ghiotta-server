@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use crate::devices::{DeviceError, DeviceState, Devices};
+use crate::devices::{DeviceState, Devices};
 use crate::errors::ApiError;
 use crate::extractors::{AdminToken, PgConnection, TokenSession};
 use crate::matter::commissioning::{
@@ -165,8 +165,7 @@ pub async fn commission(
     State(config): State<AppConfig>,
     Valid(Json(request)): Valid<Json<CommissionRequest>>,
 ) -> ApiResult<(StatusCode, Json<CommissionedNode>)> {
-    let invalid =
-        |message: &str| ApiError::Device(DeviceError::InvalidValue(String::from(message)));
+    let invalid = |message: &str| ApiError::InvalidRequest(String::from(message));
     let code = PairingCode::parse(&request.code).ok_or_else(|| {
         invalid("code must be a QR payload, an 11 or 21-digit pairing code or an 8-digit setup PIN")
     })?;
