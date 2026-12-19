@@ -91,10 +91,6 @@ pub async fn delete_authorized_device(
 }
 
 #[api_route(GET "/self" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_self_authorized_device(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
 ) -> ApiResult<Json<AuthorizedDevice>> {

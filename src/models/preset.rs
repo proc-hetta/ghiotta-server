@@ -1,10 +1,11 @@
-use std::collections::HashMap;
-
 use diesel::deserialize::Queryable;
 use diesel::pg::Pg;
 use diesel::prelude::Insertable;
 use diesel::result::QueryResult;
-use diesel::{ExpressionMethods, Identifiable, QueryDsl, Selectable, SelectableHelper};
+use diesel::{
+    Associations, BelongingToDsl, ExpressionMethods, GroupedBy, Identifiable, QueryDsl, Selectable,
+    SelectableHelper,
+};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use diesel_json::Json;
 
@@ -21,14 +22,37 @@ pub struct PresetRow {
     pub name: String,
 }
 
+impl PresetRow {
+    // Devices sorted by id; rows with an invalid endpoint are skipped.
+    fn into_preset(self, devices: Vec<PresetDeviceRow>) -> Preset {
+        let mut devices: Vec<PresetEntry> = devices
+            .into_iter()
+            .filter_map(|row| {
+                Some(PresetEntry {
+                    id: row.id()?,
+                    state: *row.state,
+                })
+            })
+            .collect();
+        devices.sort_by_key(|entry| entry.id);
+        Preset {
+            id: self.id,
+            name: self.name,
+            devices,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Insertable)]
 #[diesel(check_for_backend(Pg), table_name = presets)]
 pub struct NewPreset {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Selectable, Queryable, Insertable)]
+#[derive(Clone, Debug, Selectable, Queryable, Insertable, Identifiable, Associations)]
 #[diesel(check_for_backend(Pg), table_name = preset_devices)]
+#[diesel(primary_key(preset_id, node_id, endpoint_id))]
+#[diesel(belongs_to(PresetRow, foreign_key = preset_id))]
 pub struct PresetDeviceRow {
     pub preset_id: i32,
     pub node_id: i64,
@@ -64,30 +88,15 @@ pub async fn load_presets(db: &mut AsyncPgConnection) -> QueryResult<Vec<Preset>
         .order(presets::id)
         .load(db)
         .await?;
-    let mut entries: HashMap<i32, Vec<PresetEntry>> = HashMap::new();
-    for row in preset_devices::table
+    let devices = PresetDeviceRow::belonging_to(&rows)
         .select(PresetDeviceRow::as_select())
         .load(db)
         .await?
-    {
-        if let Some(id) = row.id() {
-            entries.entry(row.preset_id).or_default().push(PresetEntry {
-                id,
-                state: *row.state,
-            });
-        }
-    }
+        .grouped_by(&rows);
     Ok(rows
         .into_iter()
-        .map(|row| {
-            let mut devices = entries.remove(&row.id).unwrap_or_default();
-            devices.sort_by_key(|entry| entry.id);
-            Preset {
-                id: row.id,
-                name: row.name,
-                devices,
-            }
-        })
+        .zip(devices)
+        .map(|(row, devices)| row.into_preset(devices))
         .collect())
 }
 
@@ -101,25 +110,11 @@ pub async fn load_preset(db: &mut AsyncPgConnection, id: i32) -> QueryResult<Pre
         .select(PresetRow::as_select())
         .first(db)
         .await?;
-    let mut devices: Vec<PresetEntry> = preset_devices::table
-        .filter(preset_devices::preset_id.eq(id))
+    let devices = PresetDeviceRow::belonging_to(&row)
         .select(PresetDeviceRow::as_select())
         .load(db)
-        .await?
-        .into_iter()
-        .filter_map(|row| {
-            Some(PresetEntry {
-                id: row.id()?,
-                state: *row.state,
-            })
-        })
-        .collect();
-    devices.sort_by_key(|entry| entry.id);
-    Ok(Preset {
-        id: row.id,
-        name: row.name,
-        devices,
-    })
+        .await?;
+    Ok(row.into_preset(devices))
 }
 
 // Returns the new preset's id.

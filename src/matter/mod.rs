@@ -8,10 +8,11 @@ pub mod error;
 pub mod protocol;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
+use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -49,7 +50,7 @@ type ReplySlot = oneshot::Sender<Result<Value, MatterError>>;
 
 struct Inner {
     outgoing: mpsc::Sender<Outgoing>,
-    // std Mutex: only held for map operations, never across an `.await`.
+    // Only held for map operations, never across an `.await`.
     pending: Mutex<HashMap<u64, ReplySlot>>,
     next_id: AtomicU64,
     // Id of the current connection, 0 while disconnected. Frames queued for an
@@ -57,7 +58,7 @@ struct Inner {
     epoch: AtomicU64,
     status: watch::Sender<ConnectionStatus>,
     request_timeout: Duration,
-    // std RwLock: never held across an `.await`. Updates are broadcast while
+    // Never held across an `.await`. Updates are broadcast while
     // the write lock is held, so `watch()` gets no gap and no overlap.
     cache: RwLock<NodeCache>,
     updates: broadcast::Sender<Arc<NodeUpdate>>,
@@ -199,14 +200,14 @@ impl MatterClient {
     // update after it. The cache keeps its last state while disconnected.
     #[must_use]
     pub fn watch(&self) -> (NodeSnapshot, broadcast::Receiver<Arc<NodeUpdate>>) {
-        let cache = self.inner.cache();
+        let cache = self.inner.cache.read();
         let updates = self.inner.updates.subscribe();
         (cache.snapshot(), updates)
     }
 
     #[must_use]
     pub fn nodes(&self) -> HashMap<NodeId, Arc<MatterNode>> {
-        self.inner.cache().snapshot().nodes
+        self.inner.cache.read().snapshot().nodes
     }
 
     #[must_use]
@@ -216,7 +217,7 @@ impl MatterClient {
 
     #[must_use]
     pub fn node(&self, node_id: NodeId) -> Option<Arc<MatterNode>> {
-        self.inner.cache().node(node_id)
+        self.inner.cache.read().node(node_id)
     }
 }
 
@@ -225,34 +226,24 @@ impl Inner {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn pending(&self) -> MutexGuard<'_, HashMap<u64, ReplySlot>> {
-        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn complete(&self, message_id: u64, result: Result<Value, MatterError>) {
-        if let Some(slot) = self.pending().remove(&message_id) {
+        // Bound first, so the lock is released before replying.
+        let slot = self.pending.lock().remove(&message_id);
+        if let Some(slot) = slot {
             // The caller may have given up already; nothing to do then.
             let _ = slot.send(result);
         }
     }
 
-    fn cache(&self) -> RwLockReadGuard<'_, NodeCache> {
-        self.cache.read().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn cache_mut(&self) -> RwLockWriteGuard<'_, NodeCache> {
-        self.cache.write().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn resync(&self, nodes: Vec<MatterNode>) {
-        let mut cache = self.cache_mut();
+        let mut cache = self.cache.write();
         let update = cache.replace(nodes);
         // Fails only when nobody is subscribed.
         let _ = self.updates.send(Arc::new(update));
     }
 
     fn apply(&self, event: MatterEvent) {
-        let mut cache = self.cache_mut();
+        let mut cache = self.cache.write();
         let update = cache.apply(event);
         let _ = self.updates.send(Arc::new(update));
     }
@@ -269,7 +260,7 @@ impl Inner {
     fn disconnected(&self, status: ConnectionStatus) {
         self.epoch.store(0, Ordering::Release);
         self.status.send_replace(status);
-        let pending = std::mem::take(&mut *self.pending());
+        let pending = std::mem::take(&mut *self.pending.lock());
         for slot in pending.into_values() {
             let _ = slot.send(Err(MatterError::Disconnected));
         }
@@ -285,13 +276,13 @@ struct PendingGuard<'a> {
 
 impl<'a> PendingGuard<'a> {
     fn register(inner: &'a Inner, message_id: u64, slot: ReplySlot) -> Self {
-        inner.pending().insert(message_id, slot);
+        inner.pending.lock().insert(message_id, slot);
         Self { inner, message_id }
     }
 }
 
 impl Drop for PendingGuard<'_> {
     fn drop(&mut self) {
-        self.inner.pending().remove(&self.message_id);
+        self.inner.pending.lock().remove(&self.message_id);
     }
 }

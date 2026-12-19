@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use strum::IntoEnumIterator;
+use tracing::warn;
 
 use crate::devices::actions::supports;
 use crate::devices::units::{cie_from_matter, from_254, level_to_percent, mireds_to_kelvin};
@@ -111,9 +112,16 @@ pub(super) fn attribute<A: ClusterAttribute>(
 // lowest level the device accepts is 1 %. `None` if the level is unknown.
 fn brightness(node: &MatterNode, endpoint_id: EndpointId) -> Option<u8> {
     let level = attribute::<level_control::CurrentLevel>(node, endpoint_id)??;
-    let min = attribute::<level_control::MinLevel>(node, endpoint_id).unwrap_or(1);
-    let max = attribute::<level_control::MaxLevel>(node, endpoint_id).unwrap_or(254);
+    let (min, max) = level_range(node, endpoint_id);
     Some(level_to_percent(level, min, max))
+}
+
+// The device's MinLevel and MaxLevel, or the Matter defaults 1 and 254.
+pub(super) fn level_range(node: &MatterNode, endpoint_id: EndpointId) -> (u8, u8) {
+    (
+        attribute::<level_control::MinLevel>(node, endpoint_id).unwrap_or(1),
+        attribute::<level_control::MaxLevel>(node, endpoint_id).unwrap_or(254),
+    )
 }
 
 fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<ColorTemperature> {

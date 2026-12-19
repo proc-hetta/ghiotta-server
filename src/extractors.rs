@@ -6,33 +6,32 @@ use axum::http::request::Parts;
 use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
-use deadpool::managed::Pool;
+use derive_more::{Deref, DerefMut};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::pooled_connection::AsyncDieselConnectionManager;
+use diesel_async::pooled_connection::deadpool::Object;
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use http::StatusCode;
-use shrinkwraprs::Shrinkwrap;
+use indexmap::indexmap;
 use uuid::Uuid;
 
 use crate::errors::ApiError;
 use crate::models::authorized_device::AuthorizedDevice;
 use crate::schema::authorized_devices;
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, PgPool};
 
-#[derive(Shrinkwrap, OperationIo)]
-#[shrinkwrap(mutable, unsafe_ignore_visibility)]
+#[derive(Deref, DerefMut, OperationIo)]
 #[aide(input)]
-pub struct PgConnection(deadpool::managed::Object<AsyncDieselConnectionManager<AsyncPgConnection>>);
+pub struct PgConnection(Object<AsyncPgConnection>);
 
 impl<S> FromRequestParts<S> for PgConnection
 where
-    Pool<AsyncDieselConnectionManager<AsyncPgConnection>>: FromRef<S>,
-    S: std::marker::Sync,
+    PgPool: FromRef<S>,
+    S: Sync,
 {
     type Rejection = ApiError;
 
     async fn from_request_parts(_: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        Pool::<AsyncDieselConnectionManager<AsyncPgConnection>>::from_ref(state)
+        PgPool::from_ref(state)
             .get()
             .await
             .map(Self)
@@ -81,7 +80,7 @@ where
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        Option::<TokenSession<FT>>::from_request_parts(parts, state)
+        Option::<Self>::from_request_parts(parts, state)
             .await?
             .ok_or_else(|| ApiError::Api(StatusCode::UNAUTHORIZED))
     }

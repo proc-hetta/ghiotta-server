@@ -1,23 +1,25 @@
-#[macro_use]
-extern crate tracing;
+use std::process::ExitCode;
 
 use anyhow::Context;
 use axum_server::Handle as ServerHandle;
 use tokio_util::sync::CancellationToken;
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 use ghiotta_server::AppConfig;
 
 #[tokio::main]
-#[quit::main]
-async fn main() {
+async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_env("GHIOTTA_LOG"))
         .init();
 
-    if let Err(e) = run().await {
-        error!("{e:#}");
-        quit::with_code(1);
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            error!("{e:#}");
+            ExitCode::FAILURE
+        }
     }
 }
 

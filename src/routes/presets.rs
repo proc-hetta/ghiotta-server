@@ -6,6 +6,7 @@ use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 use validator::Validate;
 
 use crate::devices::preset::Preset;
@@ -13,13 +14,10 @@ use crate::devices::{DeviceErrorKind, DeviceId, Devices};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::preset::{create_preset, delete_preset, load_preset, update_preset};
 use crate::responses::Created;
+use crate::routes::NAME_MAX_LEN;
 use crate::{ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_presets(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -28,10 +26,6 @@ pub async fn get_presets(
 }
 
 #[api_route(GET "/{id}" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_preset(
     id: i32,
     _: TokenSession<AuthorizedDeviceToken>,
@@ -42,7 +36,7 @@ pub async fn get_preset(
 
 #[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
 pub struct NewPreset {
-    #[validate(length(min = 1, max = 64))]
+    #[validate(length(min = 1, max = NAME_MAX_LEN))]
     pub name: String,
     // Saved with their current state; they must be online.
     #[validate(length(min = 1))]
@@ -67,7 +61,7 @@ pub async fn create(
 
 #[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
 pub struct PresetChange {
-    #[validate(length(min = 1, max = 64))]
+    #[validate(length(min = 1, max = NAME_MAX_LEN))]
     pub name: Option<String>,
     // Replaces the saved devices with these, saved with their current state.
     #[validate(length(min = 1))]

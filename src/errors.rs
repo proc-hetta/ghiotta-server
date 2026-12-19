@@ -5,6 +5,7 @@ use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
 use http::StatusCode;
 use problem_details::ProblemDetails;
+use tracing::{error, warn};
 
 use crate::devices::DeviceError;
 use crate::matter::error::MatterError;

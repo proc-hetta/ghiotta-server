@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use crate::devices::project::{attribute, has};
+use tracing::warn;
+
+use crate::devices::project::{attribute, has, level_range};
 use crate::devices::units::{cie_to_matter, kelvin_to_mireds, percent_to_level, to_254};
 use crate::devices::{Action, ActionKind, DeviceError};
 use crate::matter::MatterClient;
@@ -97,8 +99,7 @@ pub(super) async fn perform(
         Action::Toggle => send.command(&Toggle {}).await,
         Action::SetBrightness { brightness } => {
             check((1..=100).contains(&brightness), "brightness must be 1–100")?;
-            let min = attribute::<level_control::MinLevel>(node, endpoint_id).unwrap_or(1);
-            let max = attribute::<level_control::MaxLevel>(node, endpoint_id).unwrap_or(254);
+            let (min, max) = level_range(node, endpoint_id);
             let no_options = level_control::OptionsBitmap::empty();
             send.command(&MoveToLevelWithOnOff {
                 level: percent_to_level(brightness, min, max),

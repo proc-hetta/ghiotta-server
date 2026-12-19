@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::RwLock;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, MutexGuard, broadcast};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+use tracing::error;
 
 use crate::devices::preset::Preset;
 use crate::devices::project;
@@ -70,17 +72,17 @@ impl Hub {
     }
 
     pub(super) fn all(&self) -> Vec<DeviceState> {
-        let mut devices: Vec<_> = self.state().devices.values().cloned().collect();
+        let mut devices: Vec<_> = self.state.read().devices.values().cloned().collect();
         devices.sort_by_key(|device| device.id);
         devices
     }
 
     pub(super) fn get(&self, id: DeviceId) -> Option<DeviceState> {
-        self.state().devices.get(&id).cloned()
+        self.state.read().devices.get(&id).cloned()
     }
 
     pub(super) fn watch(&self) -> Option<(DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>)> {
-        let state = self.state();
+        let state = self.state.read();
         let updates = state.updates.as_ref()?.subscribe();
         let mut devices: Vec<_> = state.devices.values().cloned().collect();
         devices.sort_by_key(|device| device.id);
@@ -94,14 +96,14 @@ impl Hub {
     }
 
     pub(super) fn name(&self, devices: &mut [DeviceState]) {
-        let state = self.state();
+        let state = self.state.read();
         for device in devices {
             device.name = state.names.get(&device.id).cloned();
         }
     }
 
     pub(super) fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
-        let mut state = self.state_mut();
+        let mut state = self.state.write();
         for (id, name) in names {
             match &name {
                 Some(name) => state.names.insert(id, name.clone()),
@@ -121,7 +123,7 @@ impl Hub {
     }
 
     pub(super) fn forget_node(&self, node_id: NodeId) {
-        let mut state = self.state_mut();
+        let mut state = self.state.write();
         state.names.retain(|id, _| id.node_id != node_id);
         let changed: Vec<Preset> = state
             .presets
@@ -149,15 +151,15 @@ impl Hub {
     }
 
     pub(super) fn presets(&self) -> Vec<Preset> {
-        self.state().presets.values().cloned().collect()
+        self.state.read().presets.values().cloned().collect()
     }
 
     pub(super) fn preset(&self, id: i32) -> Option<Preset> {
-        self.state().presets.get(&id).cloned()
+        self.state.read().presets.get(&id).cloned()
     }
 
     pub(super) fn set_preset(&self, preset: Preset) {
-        let mut state = self.state_mut();
+        let mut state = self.state.write();
         if state.presets.get(&preset.id) != Some(&preset) {
             state.presets.insert(preset.id, preset.clone());
             state.publish(DeviceUpdateKind::PresetChanged(preset));
@@ -165,18 +167,10 @@ impl Hub {
     }
 
     pub(super) fn remove_preset(&self, id: i32) {
-        let mut state = self.state_mut();
+        let mut state = self.state.write();
         if state.presets.remove(&id).is_some() {
             state.publish(DeviceUpdateKind::PresetRemoved(id));
         }
-    }
-
-    fn state(&self) -> RwLockReadGuard<'_, HubState> {
-        self.state.read().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn state_mut(&self) -> RwLockWriteGuard<'_, HubState> {
-        self.state.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     // Re-projects the dirty nodes and publishes what actually changed.
@@ -203,7 +197,7 @@ impl Hub {
         };
 
         let mut fresh = fresh;
-        let mut state = self.state_mut();
+        let mut state = self.state.write();
         for device in &mut fresh {
             device.name = state.names.get(&device.id).cloned();
         }
@@ -352,6 +346,6 @@ impl Drop for CloseOnExit<'_> {
         if !self.shutdown.is_cancelled() {
             error!("Device hub stopped; device updates are no longer available");
         }
-        self.hub.state_mut().updates = None;
+        self.hub.state.write().updates = None;
     }
 }

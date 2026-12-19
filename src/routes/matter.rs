@@ -12,6 +12,7 @@ use diesel::result::Error::DatabaseError;
 use http::StatusCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 use validator::Validate;
 
 use crate::devices::{DeviceState, Devices};
@@ -19,12 +20,13 @@ use crate::errors::ApiError;
 use crate::extractors::{AdminToken, PgConnection, TokenSession};
 use crate::matter::commissioning::{
     CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
-    ParseOnboardingPayload, RemoveNode, SetThreadDataset, SetWifiCredentials,
+    ParseOnboardingPayload, QrPayload, RemoveNode, SetThreadDataset, SetWifiCredentials,
 };
 use crate::matter::protocol::{MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
 use crate::models::preset::delete_node_from_presets;
 use crate::models::smart_device::{SmartDevice, delete_node_names, save_names};
+use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::{ApiResult, AppConfig, AppState};
 
 // After discovery the device still has to be paired and interviewed.
@@ -102,10 +104,6 @@ impl From<&ConnectionStatus> for MatterStatus {
 }
 
 #[api_route(GET "/status" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_matter_status(
     _: TokenSession<AdminToken>,
     State(matter): State<MatterClient>,
@@ -125,7 +123,7 @@ pub struct CommissionRequest {
     pub code: String,
     // Given to the node's devices: as is for one device, as "name 1",
     // "name 2", … in endpoint order for more.
-    #[validate(length(min = 1, max = 60))]
+    #[validate(length(min = 1, max = COMMISSION_NAME_MAX_LEN))]
     pub name: Option<String>,
     // Stored by matterjs-server and given to the Wi-Fi devices it
     // commissions over BLE, this time and later.
@@ -195,7 +193,9 @@ pub async fn commission(
             // Looking over BLE for a device that isn't there would only
             // slow discovery down.
             let ble = match payload {
-                OnboardingPayload::Qr { payloads } => payloads.iter().any(|p| p.advertises_ble()),
+                OnboardingPayload::Qr { payloads } => {
+                    payloads.iter().any(QrPayload::advertises_ble)
+                }
                 OnboardingPayload::Manual {} => true,
             };
             let command = CommissionWithCode {

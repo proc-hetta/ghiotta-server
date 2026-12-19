@@ -5,13 +5,14 @@ use std::time::Duration;
 use aide::NoApi;
 use aide::axum::ApiRouter;
 use aide::transform::TransformOperation;
+use async_stream::stream;
 use axum::Json;
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
+use futures::StreamExt;
 use futures::stream::BoxStream;
-use futures::{StreamExt, stream};
 use http::StatusCode;
 use http::header::HeaderName;
 use schemars::JsonSchema;
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
+use tracing::error;
 use validator::Validate;
 
 use crate::devices::preset::Preset;
@@ -27,13 +29,10 @@ use crate::devices::{
 };
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
+use crate::routes::NAME_MAX_LEN;
 use crate::{ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_devices(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -42,10 +41,6 @@ pub async fn get_devices(
 }
 
 #[api_route(GET "/{id}" with AppState)]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_device(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
@@ -69,7 +64,7 @@ pub async fn perform_device_action(
 
 #[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
 pub struct DeviceName {
-    #[validate(length(min = 1, max = 64))]
+    #[validate(length(min = 1, max = NAME_MAX_LEN))]
     pub name: String,
 }
 
@@ -152,10 +147,6 @@ type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallib
 // A snapshot, then every change, as server-sent events. Ends on shutdown, or
 // if the device hub stops.
 #[api_route(GET "/events" with AppState { transform: |op| document_event_stream(op) })]
-#[expect(
-    clippy::unused_async,
-    reason = "#[api_route] requires an async handler"
-)]
 pub async fn get_device_events(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -174,53 +165,37 @@ pub async fn get_device_events(
     )))
 }
 
-struct StreamState {
-    devices: Devices,
-    // `None` when the next event must be a fresh snapshot.
-    updates: Option<broadcast::Receiver<Arc<DeviceUpdate>>>,
-    pending: Option<DeviceSnapshot>,
-    seq: u64,
-}
-
 // A client that falls behind gets a fresh snapshot instead of being
 // disconnected; updates the snapshot already includes are skipped.
 fn device_events(
     devices: Devices,
-    (snapshot, updates): (DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>),
+    first: (DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>),
 ) -> impl futures::Stream<Item = DeviceEvent> {
-    let state = StreamState {
-        devices,
-        updates: Some(updates),
-        pending: Some(snapshot),
-        seq: 0,
-    };
-    stream::unfold(state, |mut state| async move {
-        loop {
-            if let Some(snapshot) = state.pending.take() {
-                state.seq = snapshot.seq;
-                return Some((DeviceEvent::Snapshot(snapshot), state));
-            }
-            let Some(updates) = &mut state.updates else {
-                // Fell behind: start over from a fresh snapshot. If the hub
-                // has stopped, end the stream; the client's reconnect then
-                // gets a 503.
-                let (snapshot, updates) = state.devices.watch().ok()?;
-                state.updates = Some(updates);
-                state.pending = Some(snapshot);
-                continue;
-            };
-            match updates.recv().await {
-                Ok(update) if update.seq <= state.seq => {}
-                Ok(update) => {
-                    state.seq = update.seq;
-                    return Some((DeviceEvent::from(&*update), state));
+    stream! {
+        let mut next = Some(first);
+        while let Some((snapshot, mut updates)) = next.take() {
+            let mut seq = snapshot.seq;
+            yield DeviceEvent::Snapshot(snapshot);
+            loop {
+                match updates.recv().await {
+                    Ok(update) if update.seq <= seq => {}
+                    Ok(update) => {
+                        seq = update.seq;
+                        yield DeviceEvent::from(&*update);
+                    }
+                    // Start over from a fresh snapshot. If the hub has
+                    // stopped, the stream ends; the client's reconnect then
+                    // gets a 503.
+                    Err(RecvError::Lagged(_)) => {
+                        next = devices.watch().ok();
+                        break;
+                    }
+                    // The hub stopped.
+                    Err(RecvError::Closed) => break,
                 }
-                Err(RecvError::Lagged(_)) => state.updates = None,
-                // The hub stopped.
-                Err(RecvError::Closed) => return None,
             }
         }
-    })
+    }
 }
 
 // aide can't describe `Sse`: document the 200 as a `text/event-stream` of

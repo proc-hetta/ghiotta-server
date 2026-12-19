@@ -1,8 +1,3 @@
-#[macro_use]
-extern crate tracing;
-#[macro_use]
-extern crate indexmap;
-
 pub mod devices;
 pub mod errors;
 pub mod extractors;
@@ -41,7 +36,7 @@ use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
-use tracing::Level;
+use tracing::{Level, error, info, warn};
 
 use crate::devices::Devices;
 use crate::errors::ApiError;
