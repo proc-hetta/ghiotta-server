@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
+use strum::VariantNames;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -211,7 +212,7 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
                     serde_json::from_value(response.result).map_err(|e| {
                         SessionEnd::Handshake(format!("bad start_listening result: {e}"))
                     })?;
-                break nodes;
+                break nodes.0;
             }
             Incoming::Error(response) if response.message_id == message_id => {
                 return Err(SessionEnd::Handshake(format!(
@@ -285,6 +286,13 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Incoming::Error(response) => inner.complete(response.message_id, Err(response.into())),
         Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
         Incoming::Event(event) => handle_event(inner, event)?,
+        // A known event that didn't parse is lost, and the cache may be
+        // stale until the next update of that node.
+        Incoming::UnknownEvent { event } if MatterEvent::VARIANTS.contains(&event.as_str()) => {
+            if let Err(e) = serde_json::from_str::<MatterEvent>(text) {
+                warn!("Malformed matterjs-server event {event}: {e}");
+            }
+        }
         Incoming::UnknownEvent { event } => debug!("Ignoring matterjs-server event {event}"),
         Incoming::ServerInfo(_) => debug!("Ignoring unexpected server_info"),
     }

@@ -7,7 +7,11 @@ use num_enum::FromPrimitive;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use serde_with::{DeserializeFromStr, DisplayFromStr, SerializeDisplay, serde_as};
+use serde_with::{
+    DeserializeFromStr, DisplayFromStr, InspectError, SerializeDisplay, VecSkipError, serde_as,
+};
+use strum::VariantNames;
+use tracing::warn;
 
 use crate::matter::clusters::{ACCEPTED_COMMAND_LIST_ID, ClusterAttribute, ClusterCommand};
 
@@ -24,7 +28,22 @@ pub struct StartListening;
 
 impl WsCommand for StartListening {
     const NAME: &'static str = "start_listening";
-    type Response = Vec<MatterNode>;
+    type Response = Nodes;
+}
+
+// The nodes that parse: one that doesn't is logged and left out, instead of
+// failing the whole list and with it the connection.
+#[serde_as]
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+pub struct Nodes(#[serde_as(as = "VecSkipError<_, LogSkippedNode>")] pub Vec<MatterNode>);
+
+struct LogSkippedNode;
+
+impl InspectError for LogSkippedNode {
+    fn inspect_error(error: impl serde::de::Error) {
+        warn!("Skipping a node matterjs-server sent: {error}");
+    }
 }
 
 #[serde_as]
@@ -303,8 +322,9 @@ impl MatterNode {
 // `data` as `()`, so an unknown event with data (e.g.
 // `{"event":"network_topology_updated","data":{...}}`) would fail with
 // "invalid type: map, expected unit variant".
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, VariantNames)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum MatterEvent {
     NodeAdded(MatterNode),
     NodeUpdated(MatterNode),
