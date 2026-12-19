@@ -1,5 +1,5 @@
 CREATE TABLE presets (
-    id serial PRIMARY KEY,
+    id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
     name text UNIQUE NOT NULL
 );
 
