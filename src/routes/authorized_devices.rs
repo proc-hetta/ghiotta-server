@@ -10,7 +10,7 @@ use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use crate::errors::ApiError;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
-    AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice,
+    AuthorizedDevice, NewAuthorizedDevice, NewAuthorizedDeviceRow, PatchAuthorizedDevice,
 };
 use crate::responses::Created;
 use crate::schema::authorized_devices;
@@ -35,7 +35,7 @@ pub async fn create_authorized_device(
     Valid(Json(authorized_device)): Valid<Json<NewAuthorizedDevice>>,
 ) -> ApiResult<Created<Json<AuthorizedDevice>>> {
     let authorized_device = diesel::insert_into(authorized_devices::table)
-        .values(authorized_device)
+        .values(NewAuthorizedDeviceRow::from(authorized_device))
         .returning(AuthorizedDevice::as_select())
         .get_result(&mut db)
         .await?;

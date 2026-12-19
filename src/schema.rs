@@ -5,8 +5,8 @@ diesel::table! {
         id -> Int4,
         name -> Text,
         admin -> Bool,
-        token -> Uuid,
         enabled -> Bool,
+        token_hash -> Bytea,
     }
 }
 

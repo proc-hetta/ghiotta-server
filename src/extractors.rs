@@ -15,7 +15,7 @@ use indexmap::indexmap;
 use uuid::Uuid;
 
 use crate::errors::ApiError;
-use crate::models::authorized_device::AuthorizedDevice;
+use crate::models::authorized_device::{AuthorizedDevice, token_hash};
 use crate::schema::authorized_devices;
 use crate::{ApiResult, AppState, PgPool};
 
@@ -107,7 +107,7 @@ impl FromToken<AppState> for AuthorizedDeviceToken {
         let token = Uuid::parse_str(token).map_err(|_| ApiError::Api(StatusCode::UNAUTHORIZED))?;
         let mut db = PgConnection::from_request_parts(parts, state).await?;
         let authorized_device = authorized_devices::table
-            .filter(authorized_devices::token.eq(token))
+            .filter(authorized_devices::token_hash.eq(token_hash(token)))
             // A disabled device is treated like an unknown token.
             .filter(authorized_devices::enabled)
             .select(AuthorizedDevice::as_select())
