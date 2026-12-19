@@ -225,7 +225,6 @@ pub async fn commission(
 
     let mut name_conflict = false;
     let mut found = devices.devices_of(&node);
-    found.sort_by_key(|device| device.id);
     if let Some(name) = request.name {
         let names: Vec<SmartDevice> = if let [device] = found.as_slice() {
             vec![SmartDevice::new(device.id, name)]
@@ -246,7 +245,6 @@ pub async fn commission(
                         .filter_map(|row| Some((row.id()?, Some(row.name)))),
                 );
                 found = devices.devices_of(&node);
-                found.sort_by_key(|device| device.id);
             }
             Err(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => name_conflict = true,
             Err(e) => warn!("Couldn't name the devices of node {}: {e}", node.node_id),

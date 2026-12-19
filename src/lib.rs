@@ -187,12 +187,9 @@ pub async fn make_server(
         shutdown.child_token(),
     );
 
-    let names = load_names(&mut *db_pool.get().await?)
-        .await
-        .context("loading device names")?;
-    let presets = load_presets(&mut *db_pool.get().await?)
-        .await
-        .context("loading presets")?;
+    let mut db = db_pool.get().await?;
+    let names = load_names(&mut db).await.context("loading device names")?;
+    let presets = load_presets(&mut db).await.context("loading presets")?;
     let devices = Devices::spawn(matter.clone(), names, presets, shutdown.child_token());
     let state = AppState {
         config,

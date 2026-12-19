@@ -408,7 +408,7 @@ impl Devices {
     }
 
     // The devices of a node that may not have reached the hub yet, e.g. one
-    // just commissioned, with their names.
+    // just commissioned, with their names; in endpoint order.
     #[must_use]
     pub fn devices_of(&self, node: &MatterNode) -> Vec<DeviceState> {
         let mut devices = project::devices(node, self.matter.is_connected());

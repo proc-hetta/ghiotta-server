@@ -72,9 +72,7 @@ impl Hub {
     }
 
     pub(super) fn all(&self) -> Vec<DeviceState> {
-        let mut devices: Vec<_> = self.state.read().devices.values().cloned().collect();
-        devices.sort_by_key(|device| device.id);
-        devices
+        self.state.read().sorted_devices()
     }
 
     pub(super) fn get(&self, id: DeviceId) -> Option<DeviceState> {
@@ -84,12 +82,10 @@ impl Hub {
     pub(super) fn watch(&self) -> Option<(DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>)> {
         let state = self.state.read();
         let updates = state.updates.as_ref()?.subscribe();
-        let mut devices: Vec<_> = state.devices.values().cloned().collect();
-        devices.sort_by_key(|device| device.id);
         let snapshot = DeviceSnapshot {
             seq: state.seq,
             connected: state.connected,
-            devices,
+            devices: state.sorted_devices(),
             presets: state.presets.values().cloned().collect(),
         };
         Some((snapshot, updates))
@@ -174,29 +170,22 @@ impl Hub {
     }
 
     // Re-projects the dirty nodes and publishes what actually changed.
-    fn flush(&self, matter: &MatterClient, dirty: Dirty) {
+    fn flush(&self, matter: &MatterClient, dirty: &Dirty) {
         let connected = matter.is_connected();
         // Projected outside the lock; only the comparison happens under it.
-        let (fresh, in_scope): (Vec<DeviceState>, Box<dyn Fn(NodeId) -> bool>) = match dirty {
-            Dirty::All => {
-                let fresh = matter
-                    .nodes()
-                    .values()
-                    .flat_map(|node| project::devices(node, connected))
-                    .collect();
-                (fresh, Box::new(|_| true))
-            }
-            Dirty::Nodes(nodes) => {
-                let fresh = nodes
-                    .iter()
-                    .filter_map(|&node_id| matter.node(node_id))
-                    .flat_map(|node| project::devices(&node, connected))
-                    .collect();
-                (fresh, Box::new(move |node_id| nodes.contains(&node_id)))
-            }
+        let mut fresh: Vec<DeviceState> = match dirty {
+            Dirty::All => matter
+                .nodes()
+                .values()
+                .flat_map(|node| project::devices(node, connected))
+                .collect(),
+            Dirty::Nodes(nodes) => nodes
+                .iter()
+                .filter_map(|&node_id| matter.node(node_id))
+                .flat_map(|node| project::devices(&node, connected))
+                .collect(),
         };
 
-        let mut fresh = fresh;
         let mut state = self.state.write();
         for device in &mut fresh {
             device.name = state.names.get(&device.id).cloned();
@@ -209,7 +198,7 @@ impl Hub {
         let mut removed: Vec<DeviceId> = state
             .devices
             .keys()
-            .filter(|id| in_scope(id.node_id) && !fresh_ids.contains(id))
+            .filter(|id| dirty.contains(id.node_id) && !fresh_ids.contains(id))
             .copied()
             .collect();
         removed.sort_unstable();
@@ -230,6 +219,12 @@ impl Hub {
 }
 
 impl HubState {
+    fn sorted_devices(&self) -> Vec<DeviceState> {
+        let mut devices: Vec<_> = self.devices.values().cloned().collect();
+        devices.sort_by_key(|device| device.id);
+        devices
+    }
+
     // Under the write lock, so `seq` and the stored state always agree with
     // what has been sent.
     fn publish(&mut self, kind: DeviceUpdateKind) {
@@ -254,6 +249,13 @@ impl Dirty {
     fn add(&mut self, node_id: NodeId) {
         if let Self::Nodes(nodes) = self {
             nodes.insert(node_id);
+        }
+    }
+
+    fn contains(&self, node_id: NodeId) -> bool {
+        match self {
+            Self::All => true,
+            Self::Nodes(nodes) => nodes.contains(&node_id),
         }
     }
 
@@ -303,7 +305,7 @@ async fn run(hub: Arc<Hub>, matter: MatterClient, shutdown: CancellationToken) {
             }
             () = sleep_until(deadline) => {
                 deadline = None;
-                hub.flush(&matter, mem::replace(&mut dirty, Dirty::Nodes(HashSet::new())));
+                hub.flush(&matter, &mem::replace(&mut dirty, Dirty::Nodes(HashSet::new())));
                 continue;
             }
         }

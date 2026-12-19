@@ -26,7 +26,7 @@ use crate::matter::protocol::{AttributePath, EndpointId, MatterNode};
 
 // Pure functions from a Matter node to its devices: no I/O, no state.
 
-// Every supported device of the node, by endpoint.
+// Every supported device of the node, in endpoint order.
 #[must_use]
 pub fn devices(node: &MatterNode, connected: bool) -> Vec<DeviceState> {
     endpoints(node)
