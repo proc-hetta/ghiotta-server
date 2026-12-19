@@ -76,7 +76,7 @@ pub async fn rename_device(
 ) -> ApiResult<Json<DeviceState>> {
     devices.get(id)?;
     save_names(&mut db, &[SmartDevice::new(id, name.clone())]).await?;
-    devices.set_names([(id, Some(name))]);
+    devices.set_names([(id, name)]);
     Ok(Json(devices.get(id)?))
 }
 

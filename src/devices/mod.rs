@@ -509,9 +509,9 @@ impl Devices {
         devices
     }
 
-    // Records changed names (`None` removes one); devices that exist are
-    // published again with their new name.
-    pub fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
+    // Records changed names; devices that exist are published again with
+    // their new name.
+    pub fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, String)>) {
         self.hub.set_names(names);
     }
 

@@ -95,18 +95,15 @@ impl Hub {
         self.state.read().name(devices);
     }
 
-    pub(super) fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
+    pub(super) fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, String)>) {
         let mut state = self.state.write();
         for (id, name) in names {
-            match &name {
-                Some(name) => state.names.insert(id, name.clone()),
-                None => state.names.remove(&id),
-            };
+            state.names.insert(id, name.clone());
             if let Some(device) = state.devices.get(&id)
-                && device.name != name
+                && device.name.as_ref() != Some(&name)
             {
                 let device = DeviceState {
-                    name,
+                    name: Some(name),
                     ..device.clone()
                 };
                 state.devices.insert(id, device.clone());

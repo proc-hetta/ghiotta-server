@@ -244,7 +244,7 @@ pub async fn commission(
                 devices.set_names(
                     names
                         .into_iter()
-                        .filter_map(|row| Some((row.id()?, Some(row.name)))),
+                        .filter_map(|row| Some((row.id()?, row.name))),
                 );
                 found = devices.devices_of(&node);
             }
