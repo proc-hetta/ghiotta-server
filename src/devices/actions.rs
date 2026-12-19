@@ -1,10 +1,8 @@
 use std::time::Duration;
 
-use tracing::warn;
-
 use crate::devices::project::{
-    COOL_LIMITS, HEAT_LIMITS, attribute, fan_modes, has, level_range, setpoint_range,
-    thermostat_modes,
+    COOL_LIMITS, HEAT_LIMITS, attribute, fan_modes, has, level_range, log_malformed,
+    setpoint_range, thermostat_modes,
 };
 use crate::devices::units::{
     celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level, to_254,
@@ -28,8 +26,10 @@ use crate::matter::clusters::thermostat::{self, SystemModeEnum};
 use crate::matter::clusters::window_covering::{
     self, DownOrClose, GoToLiftPercentage, GoToTiltPercentage, StopMotion, UpOrOpen,
 };
-use crate::matter::clusters::{ClusterAttribute, ClusterCommand, WritableAttribute};
-use crate::matter::protocol::{EndpointId, MatterNode};
+use crate::matter::clusters::{
+    ACCEPTED_COMMAND_LIST_ID, ClusterAttribute, ClusterCommand, WritableAttribute,
+};
+use crate::matter::protocol::{AttributePath, EndpointId, MatterNode};
 
 // Colour changes made while the light is off apply when it turns on again.
 const COLOR_OPTIONS: color_control::OptionsBitmap = color_control::OptionsBitmap::EXECUTE_IF_OFF;
@@ -104,14 +104,9 @@ fn accepts<C: ClusterCommand, A: ClusterAttribute>(
 // Whether the endpoint's `AcceptedCommandList` has `C`; `None` without a
 // usable list (a malformed one is logged).
 fn listed<C: ClusterCommand>(node: &MatterNode, endpoint_id: EndpointId) -> Option<bool> {
+    let path = AttributePath::new(endpoint_id, C::CLUSTER_ID, ACCEPTED_COMMAND_LIST_ID);
     node.accepts::<C>(endpoint_id)
-        .inspect_err(|e| {
-            warn!(
-                "node {} endpoint {endpoint_id}: unexpected AcceptedCommandList for cluster {}: {e}",
-                node.node_id,
-                C::CLUSTER_ID
-            );
-        })
+        .inspect_err(|e| log_malformed(node, path, e))
         .ok()
         .flatten()
 }

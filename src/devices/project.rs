@@ -1,6 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::convert::identity;
+use std::sync::LazyLock;
 
+use parking_lot::Mutex;
 use strum::IntoEnumIterator;
 use tracing::warn;
 
@@ -26,7 +28,7 @@ use crate::matter::clusters::{
     power_source, pressure_measurement, relative_humidity_measurement, temperature_measurement,
 };
 use crate::matter::device_types::DeviceType;
-use crate::matter::protocol::{AttributePath, EndpointId, MatterNode};
+use crate::matter::protocol::{AttributePath, EndpointId, MatterNode, NodeId};
 
 // Pure functions from a Matter node to its devices: no I/O, no state.
 
@@ -214,16 +216,23 @@ pub(super) fn attribute<A: ClusterAttribute>(
     endpoint_id: EndpointId,
 ) -> Option<A::Value> {
     node.attribute::<A>(endpoint_id)
-        .inspect_err(|e| {
-            warn!(
-                "node {} endpoint {endpoint_id}: unexpected value for attribute {}/{}: {e}",
-                node.node_id,
-                A::CLUSTER_ID,
-                A::ATTRIBUTE_ID
-            );
-        })
+        .inspect_err(|e| log_malformed(node, AttributePath::of::<A>(endpoint_id), e))
         .ok()
         .flatten()
+}
+
+// The malformed values logged so far. Devices are projected again on every
+// report of their node, so each is logged once, not every time.
+static LOGGED_MALFORMED: LazyLock<Mutex<HashSet<(NodeId, AttributePath)>>> =
+    LazyLock::new(Mutex::default);
+
+pub(super) fn log_malformed(node: &MatterNode, path: AttributePath, e: &serde_json::Error) {
+    if LOGGED_MALFORMED.lock().insert((node.node_id, path)) {
+        warn!(
+            "node {}: unexpected value for attribute {path}: {e}",
+            node.node_id
+        );
+    }
 }
 
 // A nullable attribute, converted: `None` if the endpoint doesn't report it,
