@@ -16,6 +16,7 @@ use aide::swagger::Swagger;
 use anyhow::{Context, anyhow};
 use axum::extract::FromRef;
 use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
+use axum::middleware::map_response;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
@@ -39,7 +40,7 @@ use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::{Level, error, info, warn};
 
 use crate::devices::Devices;
-use crate::errors::ApiError;
+use crate::errors::{ApiError, problem_for_plain_errors};
 use crate::matter::MatterClient;
 use crate::models::preset::load_presets;
 use crate::models::smart_device::load_names;
@@ -231,7 +232,10 @@ where
             // A panicking handler answers 500 instead of dropping the
             // connection.
             .layer(CatchPanicLayer::custom(panic_response))
-            .layer(Extension(Arc::new(api_doc))),
+            .layer(Extension(Arc::new(api_doc)))
+            // Innermost, where bodies are still axum's `Body`; panic responses
+            // are problem+json already.
+            .layer(map_response(problem_for_plain_errors)),
     )
 }
 

@@ -1,9 +1,11 @@
 use aide::OperationOutput;
+use axum::body::to_bytes;
 use axum::response::{IntoResponse, Response};
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
 use http::StatusCode;
+use http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use problem_details::ProblemDetails;
 use tracing::{error, warn};
 
@@ -61,6 +63,47 @@ impl IntoResponse for ApiError {
             None => problem.into_response(),
         }
     }
+}
+
+// Largest plain-text error body read to become the problem's detail.
+const MAX_PLAIN_ERROR_LEN: usize = 64 * 1024;
+
+// Error responses that don't come from `ApiError` (axum's and the
+// validator's rejections, unknown routes, wrong methods) get the same
+// problem+json body. A client error keeps its message as the detail; a server
+// error's message only goes to the log. Other headers, like `Allow`, are kept.
+pub(crate) async fn problem_for_plain_errors(response: Response) -> Response {
+    let status = response.status();
+    let is_problem = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .is_some_and(|value| value.as_bytes().starts_with(b"application/problem+json"));
+    if is_problem || !(status.is_client_error() || status.is_server_error()) {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let message = to_bytes(body, MAX_PLAIN_ERROR_LEN)
+        .await
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+        .filter(|message| !message.is_empty());
+    let problem = ProblemDetails::from_status_code(status);
+    let problem = match message {
+        Some(message) if status.is_client_error() => {
+            warn!("{status}: {message}");
+            problem.with_detail(message)
+        }
+        Some(message) => {
+            error!("{status}: {message}");
+            problem
+        }
+        None => problem,
+    };
+    let (problem_parts, problem_body) = problem.into_response().into_parts();
+    parts.headers.remove(CONTENT_LENGTH);
+    // Replaces the content type.
+    parts.headers.extend(problem_parts.headers);
+    Response::from_parts(parts, problem_body)
 }
 
 impl ApiError {
