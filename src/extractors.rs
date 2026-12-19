@@ -65,7 +65,7 @@ where
     ) -> Result<Option<Self>, Self::Rejection> {
         let auth = Option::<TypedHeader<Authorization<Bearer>>>::from_request_parts(parts, state)
             .await
-            .map_err(|_| ApiError::Api(StatusCode::UNAUTHORIZED))?;
+            .map_err(|_| ApiError::Status(StatusCode::UNAUTHORIZED))?;
 
         let Some(auth) = auth else {
             return Ok(None);
@@ -85,7 +85,7 @@ where
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         Option::<Self>::from_request_parts(parts, state)
             .await?
-            .ok_or_else(|| ApiError::Api(StatusCode::UNAUTHORIZED))
+            .ok_or_else(|| ApiError::Status(StatusCode::UNAUTHORIZED))
     }
 }
 
@@ -139,7 +139,8 @@ pub struct AuthorizedDeviceToken {
 
 impl FromToken<AppState> for AuthorizedDeviceToken {
     async fn from_token(parts: &mut Parts, state: &AppState, token: &str) -> ApiResult<Self> {
-        let token = Uuid::parse_str(token).map_err(|_| ApiError::Api(StatusCode::UNAUTHORIZED))?;
+        let token =
+            Uuid::parse_str(token).map_err(|_| ApiError::Status(StatusCode::UNAUTHORIZED))?;
         let mut db = PgConnection::from_request_parts(parts, state).await?;
         let authorized_device = authorized_devices::table
             .filter(authorized_devices::token_hash.eq(token_hash(token)))
@@ -149,7 +150,7 @@ impl FromToken<AppState> for AuthorizedDeviceToken {
             .get_result(&mut db)
             .await
             .optional()?
-            .ok_or_else(|| ApiError::Api(StatusCode::UNAUTHORIZED))?;
+            .ok_or_else(|| ApiError::Status(StatusCode::UNAUTHORIZED))?;
         Ok(Self {
             authorized_device,
             _phantom: PhantomData,
@@ -169,7 +170,7 @@ impl FromToken<AppState> for AdminToken {
             .authorized_device;
         // Known, but not allowed.
         if !authorized_device.admin {
-            return Err(ApiError::Api(StatusCode::FORBIDDEN));
+            return Err(ApiError::Status(StatusCode::FORBIDDEN));
         }
         Ok(Self {
             authorized_device,

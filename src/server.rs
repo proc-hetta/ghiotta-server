@@ -149,5 +149,5 @@ fn panic_response(panic: Box<dyn Any + Send + 'static>) -> axum::response::Respo
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("non-string panic payload");
     error!("Handler panicked: {message}");
-    ApiError::Api(StatusCode::INTERNAL_SERVER_ERROR).into_response()
+    ApiError::Status(StatusCode::INTERNAL_SERVER_ERROR).into_response()
 }

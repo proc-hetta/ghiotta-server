@@ -20,7 +20,7 @@ use crate::server::API_PREFIX;
 use crate::state::AppState;
 
 #[api_route(GET "/" with AppState)]
-pub async fn get_presets(
+pub async fn list(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
 ) -> ApiResult<Json<Vec<Preset>>> {
@@ -28,7 +28,7 @@ pub async fn get_presets(
 }
 
 #[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
-pub async fn get_preset(
+pub async fn get(
     id: i32,
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -73,7 +73,7 @@ pub struct PresetChange {
 // 404 for an unknown preset or device, 422 for an offline device, 409 for a
 // taken name.
 #[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
-pub async fn change(
+pub async fn update(
     id: i32,
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -153,10 +153,10 @@ pub async fn apply(
 
 pub fn router() -> ApiRouter<AppState> {
     ApiRouter::new()
-        .typed_api_route(get_presets)
-        .typed_api_route(get_preset)
+        .typed_api_route(list)
+        .typed_api_route(get)
         .typed_api_route(create)
-        .typed_api_route(change)
+        .typed_api_route(update)
         .typed_api_route(delete)
         .typed_api_route(apply)
 }

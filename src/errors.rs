@@ -25,11 +25,11 @@ pub type ApiResult<T> = Result<T, ApiError>;
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("API error: {0}")]
-    Api(StatusCode),
+    Status(StatusCode),
     #[error("database error: {0}")]
     Diesel(#[from] diesel::result::Error),
     #[error("pool error: {0}")]
-    PoolError(#[from] PoolError),
+    Pool(#[from] PoolError),
     #[error("matter error: {0}")]
     Matter(#[from] MatterError),
     #[error("device error: {0}")]
@@ -42,7 +42,7 @@ pub enum ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
-            Self::Api(status) => *status,
+            Self::Status(status) => *status,
             Self::Diesel(NotFound)
             | Self::Device(DeviceError::NotFound(_) | DeviceError::PresetNotFound(_)) => {
                 StatusCode::NOT_FOUND
@@ -52,7 +52,7 @@ impl IntoResponse for ApiError {
             }
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::PoolError(e) => pool_error_status(e),
+            Self::Pool(e) => pool_error_status(e),
             Self::Device(
                 DeviceError::Unsupported(_)
                 | DeviceError::InvalidValue(_)
@@ -138,7 +138,7 @@ impl ApiError {
             Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => {
                 Some(String::from("already in use by another entry"))
             }
-            Self::Api(_) | Self::Diesel(_) | Self::PoolError(_) => None,
+            Self::Status(_) | Self::Diesel(_) | Self::Pool(_) => None,
             Self::Matter(e) => Some(e.to_string()),
             Self::Device(e) => Some(e.to_string()),
             Self::InvalidRequest(message) => Some(message.clone()),

@@ -19,7 +19,7 @@ use crate::server::API_PREFIX;
 use crate::state::{AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
-pub async fn get_authorized_devices(
+pub async fn list(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<Vec<AuthorizedDevice>>> {
@@ -31,7 +31,7 @@ pub async fn get_authorized_devices(
 }
 
 #[api_route(POST "/" with AppState { transform: |op| problems(op, &[BODY, TAKEN]) })]
-pub async fn create_authorized_device(
+pub async fn create(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
     Valid(Json(authorized_device)): Valid<Json<NewAuthorizedDevice>>,
@@ -46,7 +46,7 @@ pub async fn create_authorized_device(
 }
 
 #[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
-pub async fn get_authorized_device(
+pub async fn get(
     id: i32,
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -61,7 +61,7 @@ pub async fn get_authorized_device(
 
 // 422 if no enabled admin would be left.
 #[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
-pub async fn update_authorized_device(
+pub async fn update(
     id: i32,
     _: TokenSession<AdminToken>,
     State(revocations): State<Revocations>,
@@ -98,7 +98,7 @@ pub async fn update_authorized_device(
 
 // 422 if no enabled admin would be left.
 #[api_route(DELETE "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, REFUSED]) })]
-pub async fn delete_authorized_device(
+pub async fn delete(
     id: i32,
     _: TokenSession<AdminToken>,
     State(revocations): State<Revocations>,
@@ -121,7 +121,7 @@ pub async fn delete_authorized_device(
 }
 
 #[api_route(GET "/self" with AppState)]
-pub async fn get_self_authorized_device(
+pub async fn get_self(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
     Ok(Json(token.authorized_device))
@@ -158,10 +158,10 @@ async fn ensure_an_admin_remains(db: &mut AsyncPgConnection) -> ApiResult<()> {
 
 pub fn router() -> ApiRouter<AppState> {
     ApiRouter::new()
-        .typed_api_route(get_authorized_devices)
-        .typed_api_route(create_authorized_device)
-        .typed_api_route(get_authorized_device)
-        .typed_api_route(update_authorized_device)
-        .typed_api_route(delete_authorized_device)
-        .typed_api_route(get_self_authorized_device)
+        .typed_api_route(list)
+        .typed_api_route(create)
+        .typed_api_route(get)
+        .typed_api_route(update)
+        .typed_api_route(delete)
+        .typed_api_route(get_self)
 }

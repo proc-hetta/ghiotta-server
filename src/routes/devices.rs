@@ -31,7 +31,7 @@ use crate::routes::NAME_MAX_LEN;
 use crate::state::{AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
-pub async fn get_devices(
+pub async fn list(
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
 ) -> ApiResult<Json<Vec<DeviceState>>> {
@@ -39,7 +39,7 @@ pub async fn get_devices(
 }
 
 #[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
-pub async fn get_device(
+pub async fn get(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -50,7 +50,7 @@ pub async fn get_device(
 // 202 once the device has accepted the command; the new state shows in
 // `GET /devices` (and the event stream) when the device reports it.
 #[api_route(POST "/{id}/actions" with AppState { responses: { 202: () }, transform: |op| problems(op, &[BY_ID, BODY, MATTER]) })]
-pub async fn perform_device_action(
+pub async fn perform_action(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
@@ -67,7 +67,7 @@ pub struct DeviceName {
 }
 
 #[api_route(PUT "/{id}/name" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
-pub async fn rename_device(
+pub async fn rename(
     id: DeviceId,
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -115,7 +115,7 @@ type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallib
 // A snapshot, then every change, as server-sent events. Ends on shutdown, if
 // the device hub stops, or once the caller's authorized device loses access.
 #[api_route(GET "/events" with AppState { transform: |op| problems(document_event_stream(op), &[HUB_STOPPED]) })]
-pub async fn get_device_events(
+pub async fn events(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
     State(shutdown): State<CancellationToken>,
@@ -200,9 +200,9 @@ fn document_event_stream(op: TransformOperation<'_>) -> TransformOperation<'_> {
 
 pub fn router() -> ApiRouter<AppState> {
     ApiRouter::new()
-        .typed_api_route(get_devices)
-        .typed_api_route(get_device_events)
-        .typed_api_route(get_device)
-        .typed_api_route(perform_device_action)
-        .typed_api_route(rename_device)
+        .typed_api_route(list)
+        .typed_api_route(events)
+        .typed_api_route(get)
+        .typed_api_route(perform_action)
+        .typed_api_route(rename)
 }
