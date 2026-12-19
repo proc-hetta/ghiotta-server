@@ -27,7 +27,7 @@ use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::routes::NAME_MAX_LEN;
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_devices(
@@ -111,18 +111,21 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
 
-// A snapshot, then every change, as server-sent events. Ends on shutdown, or
-// if the device hub stops.
+// A snapshot, then every change, as server-sent events. Ends on shutdown, if
+// the device hub stops, or once the caller's authorized device loses access.
 #[api_route(GET "/events" with AppState { transform: |op| document_event_stream(op) })]
 pub async fn get_device_events(
-    _: TokenSession<AuthorizedDeviceToken>,
+    TokenSession(token): TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
     State(shutdown): State<CancellationToken>,
+    State(revocations): State<Revocations>,
 ) -> ApiResult<NoApi<([(HeaderName, &'static str); 1], EventStream)>> {
+    let revoked = access_revoked(revocations.subscribe(), token.authorized_device.id);
     let first = devices.watch()?;
     let events = device_events(devices, first)
         .map(|event| Ok(event.into_sse()))
         .take_until(shutdown.cancelled_owned())
+        .take_until(revoked)
         .boxed();
     // Proxies like nginx would otherwise buffer the stream.
     let no_buffering = [(HeaderName::from_static("x-accel-buffering"), "no")];
@@ -130,6 +133,19 @@ pub async fn get_device_events(
         no_buffering,
         Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)),
     )))
+}
+
+// Resolves once the authorized device `id` loses access. Missed
+// announcements count as a loss: the client reconnects and is checked again.
+async fn access_revoked(mut revocations: broadcast::Receiver<i32>, id: i32) {
+    loop {
+        match revocations.recv().await {
+            Ok(revoked) if revoked != id => {}
+            Ok(_) | Err(RecvError::Lagged(_)) => return,
+            // `AppState` keeps the sender, so this doesn't happen.
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
 }
 
 // A client that falls behind gets a fresh snapshot instead of being

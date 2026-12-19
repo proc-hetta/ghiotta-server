@@ -1,5 +1,6 @@
 use aide::axum::ApiRouter;
 use axum::Json;
+use axum::extract::State;
 use axum::response::NoContent;
 use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
@@ -14,7 +15,7 @@ use crate::models::authorized_device::{
 };
 use crate::responses::Created;
 use crate::schema::authorized_devices;
-use crate::{API_PREFIX, ApiResult, AppState};
+use crate::{API_PREFIX, ApiResult, AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_authorized_devices(
@@ -62,6 +63,7 @@ pub async fn get_authorized_device(
 pub async fn update_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
+    State(revocations): State<Revocations>,
     mut db: PgConnection,
     Valid(Json(change)): Valid<Json<PatchAuthorizedDevice>>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
@@ -87,6 +89,9 @@ pub async fn update_authorized_device(
             Ok::<_, ApiError>(authorized_device)
         })
         .await?;
+    if !authorized_device.enabled {
+        revocations.revoke(id);
+    }
     Ok(Json(authorized_device))
 }
 
@@ -95,6 +100,7 @@ pub async fn update_authorized_device(
 pub async fn delete_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
+    State(revocations): State<Revocations>,
     mut db: PgConnection,
 ) -> ApiResult<NoContent> {
     let db: &mut AsyncPgConnection = &mut db;
@@ -109,6 +115,7 @@ pub async fn delete_authorized_device(
         ensure_an_admin_remains(db).await
     })
     .await?;
+    revocations.revoke(id);
     Ok(NoContent)
 }
 
