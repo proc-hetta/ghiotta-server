@@ -24,7 +24,7 @@ use validator::Validate;
 use crate::devices::{
     Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind, Devices,
 };
-use crate::extractors::{AuthorizedDeviceToken, PgConnection, TokenSession};
+use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::{ApiResult, AppState};
 
@@ -75,7 +75,7 @@ pub struct DeviceName {
 #[api_route(PUT "/{id}/name" with AppState)]
 pub async fn rename_device(
     id: DeviceId,
-    _: TokenSession<AuthorizedDeviceToken>,
+    _: TokenSession<AdminToken>,
     mut db: PgConnection,
     State(devices): State<Devices>,
     Valid(Json(DeviceName { name })): Valid<Json<DeviceName>>,
