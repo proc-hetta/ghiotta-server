@@ -98,8 +98,9 @@ pub struct DeviceState {
     pub online: bool,
     // Lights and relays.
     pub on: Option<bool>,
-    // What the device does when power comes back.
-    pub power_on_behavior: Option<PowerOnBehavior>,
+    // What the device does when power comes back; `null` for a value we
+    // don't know.
+    pub power_on_behavior: Option<Option<PowerOnBehavior>>,
     // 1–100 %.
     pub brightness: Option<Option<u8>>,
     pub color_temperature: Option<ColorTemperature>,

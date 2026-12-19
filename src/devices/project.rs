@@ -66,8 +66,9 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         kind,
         online: connected && node.available,
         on: attribute::<on_off::OnOff>(node, endpoint_id),
-        power_on_behavior: attribute::<on_off::StartUpOnOff>(node, endpoint_id)
-            .and_then(power_on_behavior),
+        power_on_behavior: has::<on_off::StartUpOnOff>(node, endpoint_id).then(|| {
+            attribute::<on_off::StartUpOnOff>(node, endpoint_id).and_then(power_on_behavior)
+        }),
         brightness: reading::<level_control::CurrentLevel, _, _>(node, endpoint_id, |level| {
             level_to_percent(level, min_level, max_level)
         }),
@@ -303,7 +304,7 @@ where
     })
 }
 
-// `None` for a value we don't know.
+// `None` for a value we don't know (or a malformed one).
 fn power_on_behavior(start_up: Option<StartUpOnOffEnum>) -> Option<PowerOnBehavior> {
     match start_up {
         None => Some(PowerOnBehavior::Previous),
