@@ -32,7 +32,7 @@ pub struct PresetState {
     pub position: Option<u8>,
     pub tilt: Option<u8>,
     // Thermostats; setpoints in °C. `on` too for those that have it (air
-    // conditioners).
+    // conditioners, some fans). Fans have only `fan_mode`.
     pub mode: Option<ThermostatMode>,
     pub heating_setpoint: Option<f64>,
     pub cooling_setpoint: Option<f64>,
@@ -70,7 +70,7 @@ impl PresetState {
                 tilt: device.tilt.flatten(),
                 ..Self::default()
             },
-            DeviceKind::Thermostat if device.on == Some(false) => Self {
+            DeviceKind::Thermostat | DeviceKind::Fan if device.on == Some(false) => Self {
                 on: Some(false),
                 ..Self::default()
             },
@@ -80,6 +80,11 @@ impl PresetState {
                 heating_setpoint: device.heating_setpoint.map(|setpoint| setpoint.celsius),
                 cooling_setpoint: device.cooling_setpoint.map(|setpoint| setpoint.celsius),
                 fan_mode: device.fan_mode,
+                ..Self::default()
+            },
+            DeviceKind::Fan => Self {
+                on: device.on,
+                fan_mode: Some(device.fan_mode?),
                 ..Self::default()
             },
             DeviceKind::Sensor => return None,

@@ -11,6 +11,7 @@ pub enum DeviceType {
     Aggregator = 0x000E,
     BridgedNode = 0x0013,
     ContactSensor = 0x0015,
+    Fan = 0x002B,
     RootNode = 0x0016,
     WaterLeakDetector = 0x0043,
     RoomAirConditioner = 0x0072,

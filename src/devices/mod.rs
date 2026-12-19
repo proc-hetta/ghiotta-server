@@ -80,6 +80,7 @@ pub enum DeviceKind {
     Relay,
     Cover,
     Thermostat,
+    Fan,
     Sensor,
 }
 
@@ -133,8 +134,8 @@ pub struct DeviceState {
     pub cooling_setpoint: Option<Setpoint>,
     // What the equipment is doing right now.
     pub running: Option<ThermostatRunning>,
-    // Devices with a fan (e.g. air conditioners). `fan_modes` are the ones
-    // `set_fan_mode` accepts.
+    // Fans, and devices with one (e.g. air conditioners). `fan_modes` are the
+    // ones `set_fan_mode` accepts.
     pub fan_mode: Option<FanMode>,
     pub fan_modes: Option<Vec<FanMode>>,
     // What `POST /devices/{id}/actions` accepts for this device.

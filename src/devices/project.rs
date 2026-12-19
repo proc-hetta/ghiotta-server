@@ -158,6 +158,7 @@ fn is_ready(state: &DeviceState) -> bool {
         DeviceKind::Light | DeviceKind::Relay => state.on.is_some(),
         DeviceKind::Cover => state.moving.is_some(),
         DeviceKind::Thermostat => state.modes.is_some(),
+        DeviceKind::Fan => state.fan_modes.is_some(),
         DeviceKind::Sensor => {
             state.temperature.is_some()
                 || state.humidity.is_some()
@@ -182,6 +183,7 @@ fn kind(device_type: DeviceType) -> Option<DeviceKind> {
         | DeviceType::MountedDimmableLoadControl => Some(DeviceKind::Relay),
         DeviceType::WindowCovering => Some(DeviceKind::Cover),
         DeviceType::Thermostat | DeviceType::RoomAirConditioner => Some(DeviceKind::Thermostat),
+        DeviceType::Fan => Some(DeviceKind::Fan),
         DeviceType::ContactSensor
         | DeviceType::WaterLeakDetector
         | DeviceType::LightSensor
