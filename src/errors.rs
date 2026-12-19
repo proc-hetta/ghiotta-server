@@ -260,15 +260,34 @@ pub(crate) fn problem_response(ctx: &mut GenContext, status: Option<StatusCode>)
     }
 }
 
+// Error statuses routes document, by what the route does; `problems` takes
+// several.
+// A path id: malformed, or unknown.
+pub(crate) const BY_ID: &[StatusCode] = &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND];
+// A JSON body: malformed, or invalid.
+pub(crate) const BODY: &[StatusCode] = &[StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY];
+// A name or token another entry has.
+pub(crate) const TAKEN: &[StatusCode] = &[StatusCode::CONFLICT];
+// A request refused after parsing, e.g. one that would leave no admin.
+pub(crate) const REFUSED: &[StatusCode] = &[StatusCode::UNPROCESSABLE_ENTITY];
+// A call to matterjs-server or the device.
+pub(crate) const MATTER: &[StatusCode] = &[
+    StatusCode::BAD_GATEWAY,
+    StatusCode::SERVICE_UNAVAILABLE,
+    StatusCode::GATEWAY_TIMEOUT,
+];
+// The device hub has stopped.
+pub(crate) const HUB_STOPPED: &[StatusCode] = &[StatusCode::SERVICE_UNAVAILABLE];
+
 // Documents the errors an operation answers with, beyond the ones every
 // operation (or its token) has.
 pub(crate) fn problems<'a>(
     mut op: TransformOperation<'a>,
-    statuses: &[StatusCode],
+    groups: &[&[StatusCode]],
 ) -> TransformOperation<'a> {
     let responses = op.inner_mut().responses.get_or_insert_default();
     aide::generate::in_context(|ctx| {
-        for &status in statuses {
+        for &status in groups.iter().copied().flatten() {
             responses.responses.insert(
                 aide::openapi::StatusCode::Code(status.as_u16()),
                 ReferenceOr::Item(problem_response(ctx, Some(status))),

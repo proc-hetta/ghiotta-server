@@ -7,9 +7,8 @@ use axum_valid::Valid;
 use diesel::dsl::count_star;
 use diesel::{QueryDsl, SelectableHelper};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
-use http::StatusCode;
 
-use crate::errors::{ApiError, problems};
+use crate::errors::{ApiError, BODY, BY_ID, REFUSED, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
     AuthorizedDevice, NewAuthorizedDevice, NewAuthorizedDeviceRow, PatchAuthorizedDevice,
@@ -30,7 +29,7 @@ pub async fn get_authorized_devices(
     Ok(Json(authorized_devices))
 }
 
-#[api_route(POST "/" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::CONFLICT, StatusCode::UNPROCESSABLE_ENTITY]) })]
+#[api_route(POST "/" with AppState { transform: |op| problems(op, &[BODY, TAKEN]) })]
 pub async fn create_authorized_device(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -45,7 +44,7 @@ pub async fn create_authorized_device(
     Ok(Created::new(location).body(Json(authorized_device)))
 }
 
-#[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND]) })]
+#[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
 pub async fn get_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
@@ -60,7 +59,7 @@ pub async fn get_authorized_device(
 }
 
 // 422 if no enabled admin would be left.
-#[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::CONFLICT, StatusCode::UNPROCESSABLE_ENTITY]) })]
+#[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
 pub async fn update_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
@@ -97,7 +96,7 @@ pub async fn update_authorized_device(
 }
 
 // 422 if no enabled admin would be left.
-#[api_route(DELETE "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::UNPROCESSABLE_ENTITY]) })]
+#[api_route(DELETE "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, REFUSED]) })]
 pub async fn delete_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,

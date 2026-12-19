@@ -24,7 +24,7 @@ use tracing::error;
 use validator::Validate;
 
 use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, Devices};
-use crate::errors::problems;
+use crate::errors::{BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::routes::NAME_MAX_LEN;
@@ -38,7 +38,7 @@ pub async fn get_devices(
     Ok(Json(devices.all()))
 }
 
-#[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND]) })]
+#[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
 pub async fn get_device(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
@@ -49,7 +49,7 @@ pub async fn get_device(
 
 // 202 once the device has accepted the command; the new state shows in
 // `GET /devices` (and the event stream) when the device reports it.
-#[api_route(POST "/{id}/actions" with AppState { responses: { 202: () }, transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::UNPROCESSABLE_ENTITY, StatusCode::BAD_GATEWAY, StatusCode::SERVICE_UNAVAILABLE, StatusCode::GATEWAY_TIMEOUT]) })]
+#[api_route(POST "/{id}/actions" with AppState { responses: { 202: () }, transform: |op| problems(op, &[BY_ID, BODY, MATTER]) })]
 pub async fn perform_device_action(
     id: DeviceId,
     _: TokenSession<AuthorizedDeviceToken>,
@@ -66,7 +66,7 @@ pub struct DeviceName {
     pub name: String,
 }
 
-#[api_route(PUT "/{id}/name" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::CONFLICT, StatusCode::UNPROCESSABLE_ENTITY]) })]
+#[api_route(PUT "/{id}/name" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
 pub async fn rename_device(
     id: DeviceId,
     _: TokenSession<AdminToken>,
@@ -114,7 +114,7 @@ type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallib
 
 // A snapshot, then every change, as server-sent events. Ends on shutdown, if
 // the device hub stops, or once the caller's authorized device loses access.
-#[api_route(GET "/events" with AppState { transform: |op| problems(document_event_stream(op), &[StatusCode::SERVICE_UNAVAILABLE]) })]
+#[api_route(GET "/events" with AppState { transform: |op| problems(document_event_stream(op), &[HUB_STOPPED]) })]
 pub async fn get_device_events(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
     State(devices): State<Devices>,
