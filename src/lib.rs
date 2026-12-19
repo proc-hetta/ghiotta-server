@@ -43,6 +43,7 @@ use tracing::Level;
 use crate::devices::Devices;
 use crate::errors::ApiError;
 use crate::matter::MatterClient;
+use crate::models::preset::load_presets;
 use crate::models::smart_device::load_names;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
@@ -169,8 +170,8 @@ pub async fn run_migrations(connection: AsyncPgConnection) -> anyhow::Result<()>
 /// # Errors
 ///
 /// Returns an error if the database pool cannot be created, if getting a
-/// connection, running the migrations or loading the device names fails, or
-/// if the HTTP client cannot be built.
+/// connection, running the migrations or loading the device names or presets
+/// fails, or if the HTTP client cannot be built.
 pub async fn make_server(
     config: AppConfig,
     shutdown: CancellationToken,
@@ -199,7 +200,10 @@ pub async fn make_server(
     let names = load_names(&mut *db_pool.get().await?)
         .await
         .context("loading device names")?;
-    let devices = Devices::spawn(matter.clone(), names, shutdown.child_token());
+    let presets = load_presets(&mut *db_pool.get().await?)
+        .await
+        .context("loading presets")?;
+    let devices = Devices::spawn(matter.clone(), names, presets, shutdown.child_token());
     let state = AppState {
         config,
         db_pool: db_pool.clone(),

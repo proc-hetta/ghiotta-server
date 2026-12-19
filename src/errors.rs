@@ -27,7 +27,8 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
             Self::Api(status) => *status,
-            Self::Diesel(NotFound) | Self::Device(DeviceError::NotFound(_)) => {
+            Self::Diesel(NotFound)
+            | Self::Device(DeviceError::NotFound(_) | DeviceError::PresetNotFound(_)) => {
                 StatusCode::NOT_FOUND
             }
             Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => {

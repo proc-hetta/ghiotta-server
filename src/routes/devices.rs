@@ -21,6 +21,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use validator::Validate;
 
+use crate::devices::preset::Preset;
 use crate::devices::{
     Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind, Devices,
 };
@@ -90,12 +91,15 @@ pub async fn rename_device(
 #[derive(Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DeviceEvent {
-    // `event: snapshot`: every device. The first event, and again after a
-    // client fell behind.
+    // `event: snapshot`: every device and preset. The first event, and again
+    // after a client fell behind.
     Snapshot(DeviceSnapshot),
     Device { seq: u64, device: DeviceState },
     Removed { seq: u64, id: DeviceId },
     Connection { seq: u64, connected: bool },
+    // A preset was created or changed.
+    Preset { seq: u64, preset: Preset },
+    PresetRemoved { seq: u64, id: i32 },
 }
 
 impl DeviceEvent {
@@ -105,6 +109,8 @@ impl DeviceEvent {
             Self::Device { seq, .. } => ("device", *seq),
             Self::Removed { seq, .. } => ("removed", *seq),
             Self::Connection { seq, .. } => ("connection", *seq),
+            Self::Preset { seq, .. } => ("preset", *seq),
+            Self::PresetRemoved { seq, .. } => ("preset_removed", *seq),
         };
         let event = Event::default().event(name).id(seq.to_string());
         match serde_json::to_string(&self) {
@@ -130,6 +136,11 @@ impl From<&DeviceUpdate> for DeviceEvent {
                 seq,
                 connected: *connected,
             },
+            DeviceUpdateKind::PresetChanged(preset) => Self::Preset {
+                seq,
+                preset: preset.clone(),
+            },
+            DeviceUpdateKind::PresetRemoved(id) => Self::PresetRemoved { seq, id: *id },
         }
     }
 }

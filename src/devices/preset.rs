@@ -1,7 +1,21 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::devices::{Action, Color, DeviceState};
+use crate::devices::{Action, Color, DeviceId, DeviceState};
+
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct Preset {
+    pub id: i32,
+    pub name: String,
+    // Sorted by device id.
+    pub devices: Vec<PresetEntry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct PresetEntry {
+    pub id: DeviceId,
+    pub state: PresetState,
+}
 
 // What a device is restored to, frozen from its `DeviceState`. A device that
 // was off is only switched off.

@@ -17,6 +17,7 @@ use strum::{EnumDiscriminants, EnumIter};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
+use crate::devices::preset::Preset;
 use crate::matter::MatterClient;
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{EndpointId, MatterNode, NodeId};
@@ -156,6 +157,8 @@ pub enum Action {
 pub enum DeviceError {
     #[error("device {0} not found")]
     NotFound(DeviceId),
+    #[error("preset {0} not found")]
+    PresetNotFound(i32),
     #[error("the device doesn't support {0:?}")]
     Unsupported(ActionKind),
     #[error("invalid value: {0}")]
@@ -173,6 +176,7 @@ pub struct DeviceSnapshot {
     // matterjs-server is connected.
     pub connected: bool,
     pub devices: Vec<DeviceState>,
+    pub presets: Vec<Preset>,
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +191,8 @@ pub enum DeviceUpdateKind {
     Changed(DeviceState),
     Removed(DeviceId),
     Connection { connected: bool },
+    PresetChanged(Preset),
+    PresetRemoved(i32),
 }
 
 // What routes use to reach devices: a cheap `Clone` handle to the device hub,
@@ -198,14 +204,15 @@ pub struct Devices {
 }
 
 impl Devices {
-    // `names` are the stored device names.
+    // `names` and `presets` are the stored ones.
     #[must_use]
     pub fn spawn(
         matter: MatterClient,
         names: HashMap<DeviceId, String>,
+        presets: Vec<Preset>,
         shutdown: CancellationToken,
     ) -> Self {
-        let hub = hub::Hub::spawn(matter.clone(), names, shutdown);
+        let hub = hub::Hub::spawn(matter.clone(), names, presets, shutdown);
         Self { matter, hub }
     }
 
@@ -224,9 +231,31 @@ impl Devices {
         self.hub.set_names(names);
     }
 
-    // Forgets the names of a removed node.
+    // Forgets the names of a removed node, and takes its devices out of the
+    // presets.
     pub fn forget_node(&self, node_id: NodeId) {
         self.hub.forget_node(node_id);
+    }
+
+    #[must_use]
+    pub fn presets(&self) -> Vec<Preset> {
+        self.hub.presets()
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`DeviceError::PresetNotFound`] if no preset has this id.
+    pub fn preset(&self, id: i32) -> Result<Preset, DeviceError> {
+        self.hub.preset(id).ok_or(DeviceError::PresetNotFound(id))
+    }
+
+    // Records a created or changed preset, after it is saved.
+    pub fn set_preset(&self, preset: Preset) {
+        self.hub.set_preset(preset);
+    }
+
+    pub fn remove_preset(&self, id: i32) {
+        self.hub.remove_preset(id);
     }
 
     #[must_use]

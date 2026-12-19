@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
@@ -8,6 +8,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::devices::preset::Preset;
 use crate::devices::project;
 use crate::devices::{DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind};
 use crate::matter::MatterClient;
@@ -34,6 +35,9 @@ struct HubState {
     devices: HashMap<DeviceId, DeviceState>,
     // From the database; applied to every projected device.
     names: HashMap<DeviceId, String>,
+    // From the database, kept by the routes that change them; here so their
+    // events share the stream's `seq`.
+    presets: BTreeMap<i32, Preset>,
     // `None` once the hub task has stopped: open streams end and new ones
     // can't start, instead of waiting for updates that never come.
     updates: Option<broadcast::Sender<Arc<DeviceUpdate>>>,
@@ -43,6 +47,7 @@ impl Hub {
     pub(super) fn spawn(
         matter: MatterClient,
         names: HashMap<DeviceId, String>,
+        presets: Vec<Preset>,
         shutdown: CancellationToken,
     ) -> Arc<Self> {
         let hub = Arc::new(Self {
@@ -51,6 +56,10 @@ impl Hub {
                 connected: false,
                 devices: HashMap::new(),
                 names,
+                presets: presets
+                    .into_iter()
+                    .map(|preset| (preset.id, preset))
+                    .collect(),
                 updates: Some(broadcast::channel(UPDATES_CAPACITY).0),
             }),
         });
@@ -77,6 +86,7 @@ impl Hub {
             seq: state.seq,
             connected: state.connected,
             devices,
+            presets: state.presets.values().cloned().collect(),
         };
         Some((snapshot, updates))
     }
@@ -109,7 +119,50 @@ impl Hub {
     }
 
     pub(super) fn forget_node(&self, node_id: NodeId) {
-        self.state_mut().names.retain(|id, _| id.node_id != node_id);
+        let mut state = self.state_mut();
+        state.names.retain(|id, _| id.node_id != node_id);
+        let changed: Vec<Preset> = state
+            .presets
+            .values()
+            .filter(|preset| {
+                preset
+                    .devices
+                    .iter()
+                    .any(|entry| entry.id.node_id == node_id)
+            })
+            .map(|preset| {
+                let mut preset = preset.clone();
+                preset.devices.retain(|entry| entry.id.node_id != node_id);
+                preset
+            })
+            .collect();
+        for preset in changed {
+            state.presets.insert(preset.id, preset.clone());
+            state.publish(DeviceUpdateKind::PresetChanged(preset));
+        }
+    }
+
+    pub(super) fn presets(&self) -> Vec<Preset> {
+        self.state().presets.values().cloned().collect()
+    }
+
+    pub(super) fn preset(&self, id: i32) -> Option<Preset> {
+        self.state().presets.get(&id).cloned()
+    }
+
+    pub(super) fn set_preset(&self, preset: Preset) {
+        let mut state = self.state_mut();
+        if state.presets.get(&preset.id) != Some(&preset) {
+            state.presets.insert(preset.id, preset.clone());
+            state.publish(DeviceUpdateKind::PresetChanged(preset));
+        }
+    }
+
+    pub(super) fn remove_preset(&self, id: i32) {
+        let mut state = self.state_mut();
+        if state.presets.remove(&id).is_some() {
+            state.publish(DeviceUpdateKind::PresetRemoved(id));
+        }
     }
 
     fn state(&self) -> RwLockReadGuard<'_, HubState> {
