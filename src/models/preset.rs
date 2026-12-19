@@ -45,8 +45,8 @@ impl PresetRow {
 
 #[derive(Clone, Debug, Insertable)]
 #[diesel(check_for_backend(Pg), table_name = presets)]
-pub struct NewPreset {
-    pub name: String,
+pub struct NewPreset<'a> {
+    pub name: &'a str,
 }
 
 #[derive(Clone, Debug, Selectable, Queryable, Insertable, Identifiable, Associations)]
@@ -129,7 +129,7 @@ pub async fn create_preset(
 ) -> QueryResult<i32> {
     db.transaction(async |db| {
         let id = diesel::insert_into(presets::table)
-            .values(presets::name.eq(name))
+            .values(NewPreset { name })
             .returning(presets::id)
             .get_result(db)
             .await?;
