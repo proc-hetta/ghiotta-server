@@ -113,7 +113,9 @@ impl Hub {
                     ..device.clone()
                 };
                 state.devices.insert(id, device.clone());
-                state.publish(DeviceUpdateKind::Device { device });
+                state.publish(DeviceUpdateKind::Device {
+                    device: Box::new(device),
+                });
             }
         }
     }
@@ -213,7 +215,9 @@ impl Hub {
         changed.sort_by_key(|device| device.id);
         for device in changed {
             state.devices.insert(device.id, device.clone());
-            state.publish(DeviceUpdateKind::Device { device });
+            state.publish(DeviceUpdateKind::Device {
+                device: Box::new(device),
+            });
         }
     }
 }

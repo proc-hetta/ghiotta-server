@@ -13,6 +13,7 @@ pub enum DeviceType {
     ContactSensor = 0x0015,
     RootNode = 0x0016,
     WaterLeakDetector = 0x0043,
+    RoomAirConditioner = 0x0072,
     OnOffLight = 0x0100,
     DimmableLight = 0x0101,
     OnOffPlugInUnit = 0x010A,

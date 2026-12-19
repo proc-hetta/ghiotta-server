@@ -10,12 +10,15 @@ use crate::devices::units::{
     mireds_to_kelvin, open_percent,
 };
 use crate::devices::{
-    ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, Setpoint,
-    ThermostatMode,
+    ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, FanMode, Setpoint,
+    ThermostatMode, ThermostatRunning,
 };
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
+use crate::matter::clusters::fan_control::{self, FanModeSequenceEnum};
 use crate::matter::clusters::occupancy_sensing::{self, OccupancyBitmap};
-use crate::matter::clusters::thermostat::{self, ControlSequenceOfOperationEnum as Sequence};
+use crate::matter::clusters::thermostat::{
+    self, ControlSequenceOfOperationEnum as Sequence, RelayStateBitmap,
+};
 use crate::matter::clusters::window_covering::{self, MovementStatus};
 use crate::matter::clusters::{
     ClusterAttribute, boolean_state, descriptor, illuminance_measurement, level_control, on_off,
@@ -128,6 +131,12 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
             thermostat::MinCoolSetpointLimit,
             thermostat::MaxCoolSetpointLimit,
         >(node, endpoint_id, COOL_LIMITS),
+        running: attribute::<thermostat::ThermostatRunningState>(node, endpoint_id)
+            .map(thermostat_running),
+        fan_mode: attribute::<fan_control::FanMode>(node, endpoint_id)
+            .and_then(|mode| FanMode::try_from(u8::from(mode)).ok()),
+        fan_modes: has::<fan_control::FanMode>(node, endpoint_id)
+            .then(|| fan_modes(node, endpoint_id)),
         actions: ActionKind::iter()
             .filter(|&action| supports(node, endpoint_id, action))
             .collect(),
@@ -165,7 +174,7 @@ fn kind(device_type: DeviceType) -> Option<DeviceKind> {
         | DeviceType::MountedOnOffControl
         | DeviceType::MountedDimmableLoadControl => Some(DeviceKind::Relay),
         DeviceType::WindowCovering => Some(DeviceKind::Cover),
-        DeviceType::Thermostat => Some(DeviceKind::Thermostat),
+        DeviceType::Thermostat | DeviceType::RoomAirConditioner => Some(DeviceKind::Thermostat),
         DeviceType::ContactSensor
         | DeviceType::WaterLeakDetector
         | DeviceType::LightSensor
@@ -289,6 +298,37 @@ where
         min: from_hundredths(min),
         max: from_hundredths(max),
     })
+}
+
+// Heating or cooling wins over the fan, which usually runs with them.
+fn thermostat_running(state: RelayStateBitmap) -> ThermostatRunning {
+    if state.intersects(RelayStateBitmap::HEAT | RelayStateBitmap::HEAT_STAGE_2) {
+        ThermostatRunning::Heating
+    } else if state.intersects(RelayStateBitmap::COOL | RelayStateBitmap::COOL_STAGE_2) {
+        ThermostatRunning::Cooling
+    } else if state.intersects(
+        RelayStateBitmap::FAN | RelayStateBitmap::FAN_STAGE_2 | RelayStateBitmap::FAN_STAGE_3,
+    ) {
+        ThermostatRunning::Fan
+    } else {
+        ThermostatRunning::Idle
+    }
+}
+
+// The modes `set_fan_mode` accepts, by the fan's mode sequence; off and high
+// are mandatory, so they are all an unknown sequence gets.
+pub(super) fn fan_modes(node: &MatterNode, endpoint_id: EndpointId) -> Vec<FanMode> {
+    use FanMode::{Auto, High, Low, Medium, Off};
+    match attribute::<fan_control::FanModeSequence>(node, endpoint_id) {
+        Some(FanModeSequenceEnum::OffLowMedHigh) => vec![Off, Low, Medium, High],
+        Some(FanModeSequenceEnum::OffLowHigh) => vec![Off, Low, High],
+        Some(FanModeSequenceEnum::OffLowMedHighAuto) => vec![Off, Low, Medium, High, Auto],
+        Some(FanModeSequenceEnum::OffLowHighAuto) => vec![Off, Low, High, Auto],
+        Some(FanModeSequenceEnum::OffHighAuto) => vec![Off, High, Auto],
+        Some(FanModeSequenceEnum::OffHigh | FanModeSequenceEnum::Other(_)) | None => {
+            vec![Off, High]
+        }
+    }
 }
 
 // The modes `set_mode` accepts, by the thermostat's control sequence, or by

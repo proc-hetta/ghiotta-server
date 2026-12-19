@@ -3,16 +3,18 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::devices::project::{
-    COOL_LIMITS, HEAT_LIMITS, attribute, has, level_range, setpoint_range, thermostat_modes,
+    COOL_LIMITS, HEAT_LIMITS, attribute, fan_modes, has, level_range, setpoint_range,
+    thermostat_modes,
 };
 use crate::devices::units::{
     celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level, to_254,
 };
-use crate::devices::{Action, ActionKind, DeviceError, ThermostatMode};
+use crate::devices::{Action, ActionKind, DeviceError, FanMode, ThermostatMode};
 use crate::matter::MatterClient;
 use crate::matter::clusters::color_control::{
     self, MoveToColor, MoveToColorTemperature, MoveToHueAndSaturation,
 };
+use crate::matter::clusters::fan_control::{self, FanModeEnum};
 use crate::matter::clusters::identify::{self, Identify};
 use crate::matter::clusters::level_control::{self, MoveToLevelWithOnOff};
 use crate::matter::clusters::on_off::{self, Off, On, Toggle};
@@ -87,6 +89,7 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
         ActionKind::SetCoolingSetpoint => {
             has::<thermostat::OccupiedCoolingSetpoint>(node, endpoint_id)
         }
+        ActionKind::SetFanMode => has::<fan_control::FanMode>(node, endpoint_id),
     }
 }
 
@@ -156,6 +159,7 @@ pub(super) async fn perform(
             .await
         }
         Action::SetMode { mode } => send.mode(mode).await,
+        Action::SetFanMode { fan_mode } => send.fan_mode(fan_mode).await,
         Action::SetHeatingSetpoint { celsius } => {
             send.setpoint::<
                 thermostat::OccupiedHeatingSetpoint,
@@ -267,6 +271,15 @@ impl Sender<'_> {
             "the thermostat doesn't offer this mode",
         )?;
         self.write::<thermostat::SystemMode>(&SystemModeEnum::from(u8::from(mode)))
+            .await
+    }
+
+    async fn fan_mode(&self, fan_mode: FanMode) -> Result<(), DeviceError> {
+        check(
+            fan_modes(self.node, self.endpoint_id).contains(&fan_mode),
+            "the device doesn't offer this fan mode",
+        )?;
+        self.write::<fan_control::FanMode>(&FanModeEnum::from(u8::from(fan_mode)))
             .await
     }
 

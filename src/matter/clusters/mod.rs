@@ -1,6 +1,7 @@
 pub mod boolean_state;
 pub mod color_control;
 pub mod descriptor;
+pub mod fan_control;
 pub mod identify;
 pub mod illuminance_measurement;
 pub mod level_control;
@@ -84,18 +85,21 @@ macro_rules! command {
 use command;
 
 // A `bitflags` bitmap goes over the wire as its number, so it converts to and
-// from `u8` for `#[serde(from = "u8", into = "u8")]`; bitflags' own serde
-// support writes the flag names instead.
+// from its integer (`u8` unless given) for `#[serde(from = "u8", into =
+// "u8")]`; bitflags' own serde support writes the flag names instead.
 macro_rules! numeric_bitmap {
     ($name:ident) => {
-        impl From<$name> for u8 {
+        numeric_bitmap!($name, u8);
+    };
+    ($name:ident, $bits:ty) => {
+        impl From<$name> for $bits {
             fn from(bitmap: $name) -> Self {
                 bitmap.bits()
             }
         }
 
-        impl From<u8> for $name {
-            fn from(bits: u8) -> Self {
+        impl From<$bits> for $name {
+            fn from(bits: $bits) -> Self {
                 Self::from_bits_retain(bits)
             }
         }

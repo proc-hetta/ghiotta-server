@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
-use crate::devices::{Action, Color, DeviceId, DeviceKind, DeviceState, ThermostatMode};
+use crate::devices::{Action, Color, DeviceId, DeviceKind, DeviceState, FanMode, ThermostatMode};
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Preset {
@@ -31,10 +31,12 @@ pub struct PresetState {
     // Covers, % open.
     pub position: Option<u8>,
     pub tilt: Option<u8>,
-    // Thermostats; setpoints in °C.
+    // Thermostats; setpoints in °C. `on` too for those that have it (air
+    // conditioners).
     pub mode: Option<ThermostatMode>,
     pub heating_setpoint: Option<f64>,
     pub cooling_setpoint: Option<f64>,
+    pub fan_mode: Option<FanMode>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -68,10 +70,16 @@ impl PresetState {
                 tilt: device.tilt.flatten(),
                 ..Self::default()
             },
+            DeviceKind::Thermostat if device.on == Some(false) => Self {
+                on: Some(false),
+                ..Self::default()
+            },
             DeviceKind::Thermostat => Self {
+                on: device.on,
                 mode: Some(device.mode?),
                 heating_setpoint: device.heating_setpoint.map(|setpoint| setpoint.celsius),
                 cooling_setpoint: device.cooling_setpoint.map(|setpoint| setpoint.celsius),
+                fan_mode: device.fan_mode,
                 ..Self::default()
             },
             DeviceKind::Sensor => return None,
@@ -115,6 +123,10 @@ impl PresetState {
                     .map(|celsius| Action::SetCoolingSetpoint { celsius }),
             )
             .chain(self.mode.map(|mode| Action::SetMode { mode }))
+            .chain(
+                self.fan_mode
+                    .map(|fan_mode| Action::SetFanMode { fan_mode }),
+            )
             .collect()
     }
 }

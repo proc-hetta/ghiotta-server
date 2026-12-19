@@ -1,7 +1,8 @@
+use bitflags::bitflags;
 use num_enum::{FromPrimitive, IntoPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::matter::clusters::attribute;
+use crate::matter::clusters::{attribute, numeric_bitmap};
 
 pub const CLUSTER_ID: u32 = 0x0201;
 
@@ -40,6 +41,23 @@ pub enum ControlSequenceOfOperationEnum {
     Other(u8),
 }
 
+// Which outputs of the thermostat are on.
+bitflags! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(from = "u16", into = "u16")]
+    pub struct RelayStateBitmap: u16 {
+        const HEAT = 1 << 0;
+        const COOL = 1 << 1;
+        const FAN = 1 << 2;
+        const HEAT_STAGE_2 = 1 << 3;
+        const COOL_STAGE_2 = 1 << 4;
+        const FAN_STAGE_2 = 1 << 5;
+        const FAN_STAGE_3 = 1 << 6;
+    }
+}
+
+numeric_bitmap!(RelayStateBitmap, u16);
+
 // Temperatures are in hundredths of a degree Celsius.
 attribute!(LocalTemperature, 0x0000, Option<i16>);
 attribute!(OccupiedCoolingSetpoint, 0x0011, i16, writable);
@@ -56,3 +74,4 @@ attribute!(
     ControlSequenceOfOperationEnum
 );
 attribute!(SystemMode, 0x001C, SystemModeEnum, writable);
+attribute!(ThermostatRunningState, 0x0029, RelayStateBitmap);

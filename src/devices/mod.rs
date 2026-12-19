@@ -128,6 +128,12 @@ pub struct DeviceState {
     pub modes: Option<Vec<ThermostatMode>>,
     pub heating_setpoint: Option<Setpoint>,
     pub cooling_setpoint: Option<Setpoint>,
+    // What the equipment is doing right now.
+    pub running: Option<ThermostatRunning>,
+    // Devices with a fan (e.g. air conditioners). `fan_modes` are the ones
+    // `set_fan_mode` accepts.
+    pub fan_mode: Option<FanMode>,
+    pub fan_modes: Option<Vec<FanMode>>,
     // What `POST /devices/{id}/actions` accepts for this device.
     pub actions: Vec<ActionKind>,
 }
@@ -157,6 +163,41 @@ pub enum ThermostatMode {
     FanOnly = 7,
     Dry = 8,
     Sleep = 9,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ThermostatRunning {
+    Idle,
+    Heating,
+    Cooling,
+    // Only the fan.
+    Fan,
+}
+
+// The same values as Matter's `FanMode`, which they convert to and from.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    TryFromPrimitive,
+    IntoPrimitive,
+)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum FanMode {
+    Off = 0,
+    Low = 1,
+    Medium = 2,
+    High = 3,
+    On = 4,
+    Auto = 5,
+    Smart = 6,
 }
 
 // °C, with the range the thermostat accepts.
@@ -245,6 +286,10 @@ pub enum Action {
     SetCoolingSetpoint {
         celsius: f64,
     },
+    // One of the device's `fan_modes`.
+    SetFanMode {
+        fan_mode: FanMode,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -291,7 +336,7 @@ pub struct DeviceUpdate {
 #[serde(untagged)]
 #[strum(serialize_all = "snake_case")]
 pub enum DeviceUpdateKind {
-    Device { device: DeviceState },
+    Device { device: Box<DeviceState> },
     Removed { id: DeviceId },
     Connection { connected: bool },
     // A preset was created or changed.
