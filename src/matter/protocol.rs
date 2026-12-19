@@ -27,14 +27,6 @@ impl WsCommand for StartListening {
     type Response = Vec<MatterNode>;
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct GetServerInfo;
-
-impl WsCommand for GetServerInfo {
-    const NAME: &'static str = "server_info";
-    type Response = ServerInfo;
-}
-
 #[serde_as]
 #[derive(Debug, Serialize)]
 pub struct Request<'a, C> {
