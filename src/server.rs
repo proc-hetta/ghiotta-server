@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aide::axum::ApiRouter;
-use aide::openapi::{OpenApi, SecurityScheme};
+use aide::openapi::OpenApi;
 use aide::swagger::Swagger;
 use anyhow::Context;
 use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
@@ -13,7 +13,6 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
 use http::StatusCode;
-use indexmap::IndexMap;
 use secrecy::ExposeSecret;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
@@ -27,9 +26,9 @@ use crate::db::presets::load_presets;
 use crate::db::{make_db_pool, migrate};
 use crate::devices::Devices;
 use crate::errors::{ApiError, problem_for_plain_errors};
-use crate::extractors::BEARER_AUTH;
 use crate::matter::MatterClient;
-use crate::removal::forget_removed_nodes;
+use crate::node_removal::forget_removed_nodes;
+use crate::openapi::{BEARER_AUTH, bearer_scheme};
 use crate::routes;
 use crate::state::{AppState, Revocations};
 
@@ -116,15 +115,11 @@ where
         .on_request(DefaultOnRequest::new().level(Level::INFO))
         .on_response(DefaultOnResponse::new().level(Level::INFO));
 
-    let bearer = SecurityScheme::Http {
-        scheme: String::from("bearer"),
-        bearer_format: Some(String::from("UUID")),
-        description: Some(String::from("An authorized device's token")),
-        extensions: IndexMap::default(),
-    };
     let router = api_router
         .with_state(state)
-        .finish_api_with(&mut api_doc, |api| api.security_scheme(BEARER_AUTH, bearer));
+        .finish_api_with(&mut api_doc, |api| {
+            api.security_scheme(BEARER_AUTH, bearer_scheme())
+        });
     router.layer(
         ServiceBuilder::new()
             .layer(trace_layer)

@@ -2,6 +2,7 @@ mod actions;
 mod attributes;
 mod capabilities;
 pub mod error;
+pub mod event_stream;
 mod hub;
 pub mod projection;
 mod units;

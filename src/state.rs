@@ -1,5 +1,6 @@
 use axum::extract::FromRef;
 use tokio::sync::broadcast;
+use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::AppConfig;
@@ -37,5 +38,22 @@ impl Revocations {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<i32> {
         self.0.subscribe()
+    }
+
+    // Resolves once the authorized device `id` loses access, announced from
+    // now on. Missed announcements count as a loss: the client reconnects
+    // and is checked again.
+    pub fn revoked(&self, id: i32) -> impl Future<Output = ()> + Send + use<> {
+        let mut revocations = self.subscribe();
+        async move {
+            loop {
+                match revocations.recv().await {
+                    Ok(revoked) if revoked != id => {}
+                    Ok(_) | Err(RecvError::Lagged(_)) => return,
+                    // `AppState` keeps the sender, so this doesn't happen.
+                    Err(RecvError::Closed) => std::future::pending().await,
+                }
+            }
+        }
     }
 }

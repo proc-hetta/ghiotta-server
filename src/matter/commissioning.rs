@@ -1,9 +1,17 @@
+use std::net::IpAddr;
+use std::time::Duration;
+
 use bitflags::bitflags;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use crate::matter::MatterClient;
 use crate::matter::clusters::numeric_bitmap;
+use crate::matter::error::MatterError;
 use crate::matter::protocol::{MatterNode, NodeId, WsCommand};
+
+// After discovery the device still has to be paired and interviewed.
+const COMMISSION_MARGIN: Duration = Duration::from_secs(60);
 
 // A QR payload ("MT:…") or an 11/21-digit manual pairing code. Without
 // `network_only`, the server looks for the device over BLE (when it has it)
@@ -157,5 +165,60 @@ impl PairingCode {
             88_888_888, 99_999_999, 12_345_678, 87_654_321,
         ];
         !INVALID.contains(&pin)
+    }
+}
+
+impl MatterClient {
+    // Looks for the device for up to `discovery_timeout`, then pairs it. With
+    // a setup PIN, `ip_address` skips discovery.
+    /// # Errors
+    ///
+    /// Same as [`MatterClient::call`], with the discovery timeout and a
+    /// margin as the request timeout.
+    pub async fn commission(
+        &self,
+        code: PairingCode,
+        ip_address: Option<IpAddr>,
+        discovery_timeout: Duration,
+    ) -> Result<MatterNode, MatterError> {
+        let discovery_timeout_s = Some(discovery_timeout.as_secs());
+        let timeout = discovery_timeout + COMMISSION_MARGIN;
+        match code {
+            PairingCode::Qr(code) => {
+                let payload = self
+                    .call(&ParseOnboardingPayload { code: code.clone() })
+                    .await?;
+                // Looking over BLE for a device that isn't there would only
+                // slow discovery down.
+                let ble = match payload {
+                    OnboardingPayload::Qr { payloads } => {
+                        payloads.iter().any(QrPayload::advertises_ble)
+                    }
+                    OnboardingPayload::Manual {} => true,
+                };
+                let command = CommissionWithCode {
+                    code,
+                    network_only: !ble,
+                    discovery_timeout_s,
+                };
+                self.call_with_timeout(&command, timeout).await
+            }
+            PairingCode::Manual(code) => {
+                let command = CommissionWithCode {
+                    code,
+                    network_only: false,
+                    discovery_timeout_s,
+                };
+                self.call_with_timeout(&command, timeout).await
+            }
+            PairingCode::SetupPin(setup_pin_code) => {
+                let command = CommissionOnNetwork {
+                    setup_pin_code,
+                    ip_addr: ip_address.map(|ip| ip.to_string()),
+                    discovery_timeout_s,
+                };
+                self.call_with_timeout(&command, timeout).await
+            }
+        }
     }
 }

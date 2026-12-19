@@ -17,8 +17,9 @@ use uuid::Uuid;
 
 use crate::db::PgPool;
 use crate::db::authorized_devices::find_enabled_by_token;
-use crate::errors::{ApiError, ApiResult, problem_response};
+use crate::errors::{ApiError, ApiResult};
 use crate::models::authorized_device::AuthorizedDevice;
+use crate::openapi::{BEARER_AUTH, problem_response};
 use crate::state::AppState;
 
 #[derive(Deref, DerefMut, OperationIo)]
@@ -87,9 +88,6 @@ where
             .ok_or_else(|| ApiError::Status(StatusCode::UNAUTHORIZED))
     }
 }
-
-// The OpenAPI security scheme of the tokens.
-pub const BEARER_AUTH: &str = "bearerAuth";
 
 fn document_token(operation: &mut Operation) {
     let requirement = indexmap! { String::from(BEARER_AUTH) => vec![] };

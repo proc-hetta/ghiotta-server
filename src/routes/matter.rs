@@ -1,9 +1,6 @@
 use std::net::IpAddr;
-use std::time::Duration;
 
 use aide::axum::ApiRouter;
-use aide::openapi::ReferenceOr;
-use aide::transform::TransformOperation;
 use axum::Json;
 use axum::extract::State;
 use axum::response::NoContent;
@@ -19,95 +16,20 @@ use validator::Validate;
 
 use crate::config::AppConfig;
 use crate::db::PgPool;
-use crate::db::device_names::{DeviceNameRow, save_names};
+use crate::db::device_names::{node_device_names, save_names};
 use crate::devices::Devices;
-use crate::errors::{ApiError, ApiResult, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
+use crate::errors::{ApiError, ApiResult};
 use crate::extractors::{AdminToken, TokenSession};
-use crate::matter::commissioning::{
-    CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
-    ParseOnboardingPayload, QrPayload, RemoveNode, SetThreadDataset, SetWifiCredentials,
-};
+use crate::matter::MatterClient;
+use crate::matter::commissioning::{PairingCode, RemoveNode, SetThreadDataset, SetWifiCredentials};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{ErrorCode, MatterNode, NodeId, ServerInfo};
-use crate::matter::{ConnectionStatus, MatterClient};
+use crate::matter::protocol::{ErrorCode, NodeId};
 use crate::models::device::DeviceState;
-use crate::removal::forget_node;
+use crate::models::matter_status::MatterStatus;
+use crate::node_removal::forget_node;
+use crate::openapi::{BY_ID, MATTER, document_commission, problems};
 use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::state::AppState;
-
-// After discovery the device still has to be paired and interviewed.
-const COMMISSION_MARGIN: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum MatterConnectionState {
-    Connecting,
-    Connected,
-    Disconnected,
-    Incompatible,
-}
-
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-pub struct MatterServerInfo {
-    pub schema_version: u32,
-    pub min_supported_schema_version: u32,
-    pub sdk_version: Option<String>,
-    // 64-bit ids as hex strings: JSON numbers above 2^53 lose precision in
-    // JavaScript clients.
-    pub fabric_id: Option<String>,
-    pub compressed_fabric_id: Option<String>,
-    pub wifi_credentials_set: bool,
-    pub thread_credentials_set: bool,
-    pub bluetooth_enabled: bool,
-}
-
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-pub struct MatterStatus {
-    pub state: MatterConnectionState,
-    // Why the last connection attempt failed, while disconnected.
-    pub reason: Option<String>,
-    // Set while connected or incompatible.
-    pub server: Option<MatterServerInfo>,
-}
-
-impl From<&ServerInfo> for MatterServerInfo {
-    fn from(info: &ServerInfo) -> Self {
-        Self {
-            schema_version: info.schema_version,
-            min_supported_schema_version: info.min_supported_schema_version,
-            sdk_version: info.sdk_version.clone(),
-            fabric_id: info.fabric_id.map(|id| format!("{id:016X}")),
-            compressed_fabric_id: info.compressed_fabric_id.map(|id| format!("{id:016X}")),
-            wifi_credentials_set: info.wifi_credentials_set,
-            thread_credentials_set: info.thread_credentials_set,
-            bluetooth_enabled: info.bluetooth_enabled,
-        }
-    }
-}
-
-impl From<&ConnectionStatus> for MatterStatus {
-    fn from(status: &ConnectionStatus) -> Self {
-        let (state, reason, server) = match status {
-            ConnectionStatus::Connecting => (MatterConnectionState::Connecting, None, None),
-            ConnectionStatus::Connected(info) => {
-                (MatterConnectionState::Connected, None, Some(info.into()))
-            }
-            ConnectionStatus::Disconnected(reason) => (
-                MatterConnectionState::Disconnected,
-                Some(reason.clone()),
-                None,
-            ),
-            ConnectionStatus::Incompatible(info) => {
-                (MatterConnectionState::Incompatible, None, Some(info.into()))
-            }
-        };
-        Self {
-            state,
-            reason,
-            server,
-        }
-    }
-}
 
 #[api_route(GET "/status" with AppState)]
 pub async fn status(
@@ -190,61 +112,23 @@ pub async fn commission(
         matter.call(&SetThreadDataset { dataset }).await?;
     }
 
-    let discovery_timeout_s = Some(config.matter_commission_timeout.as_secs());
-    let timeout = config.matter_commission_timeout + COMMISSION_MARGIN;
-    let node: MatterNode = match code {
-        PairingCode::Qr(code) => {
-            let payload = matter
-                .call(&ParseOnboardingPayload { code: code.clone() })
-                .await?;
-            // Looking over BLE for a device that isn't there would only
-            // slow discovery down.
-            let ble = match payload {
-                OnboardingPayload::Qr { payloads } => {
-                    payloads.iter().any(QrPayload::advertises_ble)
-                }
-                OnboardingPayload::Manual {} => true,
-            };
-            let command = CommissionWithCode {
-                code,
-                network_only: !ble,
-                discovery_timeout_s,
-            };
-            matter.call_with_timeout(&command, timeout).await?
-        }
-        PairingCode::Manual(code) => {
-            let command = CommissionWithCode {
-                code,
-                network_only: false,
-                discovery_timeout_s,
-            };
-            matter.call_with_timeout(&command, timeout).await?
-        }
-        PairingCode::SetupPin(setup_pin_code) => {
-            let command = CommissionOnNetwork {
-                setup_pin_code,
-                ip_addr: request.ip_address.map(|ip| ip.to_string()),
-                discovery_timeout_s,
-            };
-            matter.call_with_timeout(&command, timeout).await?
-        }
-    };
+    let node = matter
+        .commission(code, request.ip_address, config.matter_commission_timeout)
+        .await?;
 
     let mut name_conflict = false;
     let mut found = devices.devices_of(&node);
     if let Some(name) = request.name {
-        let names: Vec<DeviceNameRow> = if let [device] = found.as_slice() {
-            vec![DeviceNameRow::new(device.id, name)]
-        } else {
-            (1..)
-                .zip(&found)
-                .map(|(i, device)| DeviceNameRow::new(device.id, format!("{name} {i}")))
-                .collect()
-        };
+        let names = node_device_names(&found, &name);
         // The node is commissioned by now, so a failure leaves it unnamed
         // rather than failing the request. The names can't be checked
         // earlier: they depend on the endpoints, known only now.
-        match save_new_names(&db_pool, &names).await {
+        let saved = async {
+            let mut db = db_pool.get().await?;
+            save_names(&mut db, &names).await?;
+            Ok::<_, ApiError>(())
+        };
+        match saved.await {
             Ok(()) => {
                 devices.set_names(
                     names
@@ -268,26 +152,6 @@ pub async fn commission(
             devices: found,
         }),
     ))
-}
-
-// Its 404 isn't about a path id, as elsewhere.
-fn document_commission(op: TransformOperation<'_>) -> TransformOperation<'_> {
-    let mut op = problems(op, &[BODY, NOT_DISCOVERED, MATTER]);
-    let not_found = op.inner_mut().responses.as_mut().and_then(|responses| {
-        responses
-            .responses
-            .get_mut(&aide::openapi::StatusCode::Code(404))
-    });
-    if let Some(ReferenceOr::Item(response)) = not_found {
-        response.description = String::from("No device answered with this code");
-    }
-    op
-}
-
-async fn save_new_names(db_pool: &PgPool, names: &[DeviceNameRow]) -> ApiResult<()> {
-    let mut db = db_pool.get().await?;
-    save_names(&mut db, names).await?;
-    Ok(())
 }
 
 // Decommissions the node (it leaves our fabric), forgets its names and

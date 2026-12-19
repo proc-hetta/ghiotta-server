@@ -1,11 +1,8 @@
 use std::convert::Infallible;
-use std::sync::Arc;
 use std::time::Duration;
 
 use aide::NoApi;
 use aide::axum::ApiRouter;
-use aide::transform::TransformOperation;
-use async_stream::stream;
 use axum::Json;
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
@@ -16,20 +13,18 @@ use futures::stream::BoxStream;
 use http::StatusCode;
 use http::header::HeaderName;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
-use tokio::sync::broadcast::error::RecvError;
+use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
-use tracing::error;
 use validator::Validate;
 
 use crate::db::device_names::{DeviceNameRow, save_names};
 use crate::devices::Devices;
-use crate::errors::{ApiResult, BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
+use crate::devices::event_stream::device_events;
+use crate::errors::ApiResult;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::action::Action;
 use crate::models::device::{DeviceId, DeviceState};
-use crate::models::device_event::{DeviceSnapshot, DeviceUpdate};
+use crate::openapi::{BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, document_event_stream, problems};
 use crate::routes::NAME_MAX_LEN;
 use crate::state::{AppState, Revocations};
 
@@ -83,34 +78,6 @@ pub async fn rename(
     Ok(Json(devices.get(id)?))
 }
 
-// The `data` of each event; the SSE event name says which one it is.
-#[derive(Serialize, JsonSchema)]
-#[serde(untagged)]
-pub enum DeviceEvent {
-    // `event: snapshot`: every device and preset. The first event, and again
-    // after a client fell behind.
-    Snapshot(DeviceSnapshot),
-    // `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
-    Update(Arc<DeviceUpdate>),
-}
-
-impl DeviceEvent {
-    fn into_sse(self) -> Event {
-        let (name, seq) = match &self {
-            Self::Snapshot(snapshot) => ("snapshot", snapshot.seq),
-            Self::Update(update) => (<&str>::from(&update.kind), update.seq),
-        };
-        let event = Event::default().event(name).id(seq.to_string());
-        match serde_json::to_string(&self) {
-            Ok(data) => event.data(data),
-            Err(e) => {
-                error!("Can't serialize a device event: {e}");
-                event.comment("serialization error")
-            }
-        }
-    }
-}
-
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
@@ -124,7 +91,7 @@ pub async fn events(
     State(shutdown): State<CancellationToken>,
     State(revocations): State<Revocations>,
 ) -> ApiResult<NoApi<([(HeaderName, &'static str); 1], EventStream)>> {
-    let revoked = access_revoked(revocations.subscribe(), token.authorized_device.id);
+    let revoked = revocations.revoked(token.authorized_device.id);
     let first = devices.watch()?;
     let events = device_events(devices, first)
         .map(|event| Ok(event.into_sse()))
@@ -137,68 +104,6 @@ pub async fn events(
         no_buffering,
         Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)),
     )))
-}
-
-// Resolves once the authorized device `id` loses access. Missed
-// announcements count as a loss: the client reconnects and is checked again.
-async fn access_revoked(mut revocations: broadcast::Receiver<i32>, id: i32) {
-    loop {
-        match revocations.recv().await {
-            Ok(revoked) if revoked != id => {}
-            Ok(_) | Err(RecvError::Lagged(_)) => return,
-            // `AppState` keeps the sender, so this doesn't happen.
-            Err(RecvError::Closed) => std::future::pending().await,
-        }
-    }
-}
-
-// A client that falls behind gets a fresh snapshot instead of being
-// disconnected; updates the snapshot already includes are skipped.
-fn device_events(
-    devices: Devices,
-    first: (DeviceSnapshot, broadcast::Receiver<Arc<DeviceUpdate>>),
-) -> impl futures::Stream<Item = DeviceEvent> {
-    stream! {
-        let mut next = Some(first);
-        while let Some((snapshot, mut updates)) = next.take() {
-            let mut seq = snapshot.seq;
-            yield DeviceEvent::Snapshot(snapshot);
-            loop {
-                match updates.recv().await {
-                    Ok(update) if update.seq <= seq => {}
-                    Ok(update) => {
-                        seq = update.seq;
-                        yield DeviceEvent::Update(update);
-                    }
-                    // Start over from a fresh snapshot. If the hub has
-                    // stopped, the stream ends; the client's reconnect then
-                    // gets a 503.
-                    Err(RecvError::Lagged(_)) => {
-                        next = devices.watch().ok();
-                        break;
-                    }
-                    // The hub stopped.
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        }
-    }
-}
-
-// aide can't describe `Sse`: document the 200 as a `text/event-stream` of
-// `DeviceEvent`s, reusing the JSON schema aide generates for it.
-fn document_event_stream(op: TransformOperation<'_>) -> TransformOperation<'_> {
-    op.response_with::<200, Json<DeviceEvent>, _>(|mut response| {
-        let content = &mut response.inner().content;
-        if let Some(media) = content.shift_remove("application/json") {
-            content.insert(String::from("text/event-stream"), media);
-        }
-        response.description(
-            "Server-sent events: `snapshot`, then `device`, `removed`, `connection`, `preset` \
-             and `preset_removed`. The event name says which `DeviceEvent` the data is; `id` \
-             is its `seq`.",
-        )
-    })
 }
 
 pub fn router() -> ApiRouter<AppState> {

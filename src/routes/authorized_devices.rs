@@ -9,11 +9,12 @@ use crate::db::authorized_devices::{
     create_authorized_device, delete_authorized_device, load_authorized_device,
     load_authorized_devices, update_authorized_device,
 };
-use crate::errors::{ApiResult, BODY, BY_ID, REFUSED, TAKEN, problems};
+use crate::errors::ApiResult;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
     AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice,
 };
+use crate::openapi::{BODY, BY_ID, REFUSED, TAKEN, problems};
 use crate::responses::Created;
 use crate::server::API_PREFIX;
 use crate::state::{AppState, Revocations};

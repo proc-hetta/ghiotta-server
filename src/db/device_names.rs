@@ -12,6 +12,7 @@ use crate::db::schema::smart_devices;
 use crate::db::{device_columns, device_id, node_id_column};
 use crate::matter::protocol::NodeId;
 use crate::models::device::DeviceId;
+use crate::models::device::DeviceState;
 
 #[derive(Clone, Debug, Selectable, Queryable, Insertable)]
 #[diesel(check_for_backend(Pg), table_name = smart_devices)]
@@ -35,6 +36,20 @@ impl DeviceNameRow {
     #[must_use]
     pub fn id(&self) -> Option<DeviceId> {
         device_id(self.node_id, self.endpoint_id)
+    }
+}
+
+// The names given to a node's devices: `name` as is for one device, as
+// "name 1", "name 2", … in endpoint order for more.
+#[must_use]
+pub fn node_device_names(devices: &[DeviceState], name: &str) -> Vec<DeviceNameRow> {
+    if let [device] = devices {
+        vec![DeviceNameRow::new(device.id, String::from(name))]
+    } else {
+        (1..)
+            .zip(devices)
+            .map(|(i, device)| DeviceNameRow::new(device.id, format!("{name} {i}")))
+            .collect()
     }
 }
 
