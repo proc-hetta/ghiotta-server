@@ -11,9 +11,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    smart_devices (node_id) {
+    smart_devices (node_id, endpoint_id) {
         node_id -> Int8,
         name -> Text,
+        endpoint_id -> Int4,
     }
 }
 

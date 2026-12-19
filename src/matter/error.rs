@@ -1,4 +1,4 @@
-use crate::matter::protocol::{ErrorCode, ErrorResponse, Status};
+use crate::matter::protocol::{CommissionFailureReason, ErrorCode, ErrorResponse, Status};
 
 #[derive(Debug, thiserror::Error)]
 pub enum MatterError {
@@ -7,7 +7,7 @@ pub enum MatterError {
     #[error("matterjs-server did not respond in time")]
     Timeout,
     #[error(
-        "matterjs-server error {code:?} (status {status:?}, cluster status {cluster_status:?}): {}",
+        "matterjs-server error {code:?} (status {status:?}, cluster status {cluster_status:?}, reason {reason:?}): {}",
         details.as_deref().unwrap_or("no details")
     )]
     Server {
@@ -15,6 +15,7 @@ pub enum MatterError {
         details: Option<String>,
         status: Option<Status>,
         cluster_status: Option<u8>,
+        reason: Option<CommissionFailureReason>,
     },
     // The request succeeded but the device refused it, e.g. a
     // `write_attribute` result with a non-success status.
@@ -34,6 +35,7 @@ impl From<ErrorResponse> for MatterError {
             details: response.details,
             status: response.status,
             cluster_status: response.cluster_status,
+            reason: response.reason,
         }
     }
 }

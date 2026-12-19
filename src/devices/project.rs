@@ -39,6 +39,7 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
             node_id: node.node_id,
             endpoint_id,
         },
+        name: None,
         kind,
         online: connected && node.available,
         on,

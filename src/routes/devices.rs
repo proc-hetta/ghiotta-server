@@ -9,20 +9,23 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum_typed_routing::{TypedApiRouter, api_route};
+use axum_valid::Valid;
 use futures::stream::BoxStream;
 use futures::{StreamExt, stream};
 use http::StatusCode;
 use http::header::HeaderName;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
+use validator::Validate;
 
 use crate::devices::{
     Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind, Devices,
 };
-use crate::extractors::{AuthorizedDeviceToken, TokenSession};
+use crate::extractors::{AuthorizedDeviceToken, PgConnection, TokenSession};
+use crate::models::smart_device::{SmartDevice, save_names};
 use crate::{ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
@@ -61,6 +64,26 @@ pub async fn perform_device_action(
 ) -> ApiResult<StatusCode> {
     devices.perform(id, action).await?;
     Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
+pub struct DeviceName {
+    #[validate(length(min = 1, max = 64))]
+    pub name: String,
+}
+
+#[api_route(PUT "/{id}/name" with AppState)]
+pub async fn rename_device(
+    id: DeviceId,
+    _: TokenSession<AuthorizedDeviceToken>,
+    mut db: PgConnection,
+    State(devices): State<Devices>,
+    Valid(Json(DeviceName { name })): Valid<Json<DeviceName>>,
+) -> ApiResult<Json<DeviceState>> {
+    devices.get(id)?;
+    save_names(&mut db, &[SmartDevice::new(id, name.clone())]).await?;
+    devices.set_names([(id, Some(name))]);
+    Ok(Json(devices.get(id)?))
 }
 
 // The `data` of each event; the SSE event name says which one it is.
@@ -210,4 +233,5 @@ pub fn router() -> ApiRouter<AppState> {
         .typed_api_route(get_device_events)
         .typed_api_route(get_device)
         .typed_api_route(perform_device_action)
+        .typed_api_route(rename_device)
 }

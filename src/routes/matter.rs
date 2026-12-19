@@ -1,14 +1,31 @@
+use std::net::IpAddr;
+use std::time::Duration;
+
 use aide::axum::ApiRouter;
 use axum::Json;
 use axum::extract::State;
+use axum::response::NoContent;
 use axum_typed_routing::{TypedApiRouter, api_route};
+use axum_valid::Valid;
+use http::StatusCode;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use validator::Validate;
 
-use crate::extractors::{AdminToken, TokenSession};
-use crate::matter::protocol::ServerInfo;
+use crate::devices::{DeviceError, DeviceState, Devices};
+use crate::errors::ApiError;
+use crate::extractors::{AdminToken, PgConnection, TokenSession};
+use crate::matter::commissioning::{
+    CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
+    ParseOnboardingPayload, RemoveNode, SetThreadDataset, SetWifiCredentials,
+};
+use crate::matter::protocol::{MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
-use crate::{ApiResult, AppState};
+use crate::models::smart_device::{SmartDevice, delete_node_names, name_exists, save_names};
+use crate::{ApiResult, AppConfig, AppState};
+
+// After discovery the device still has to be paired and interviewed.
+const COMMISSION_MARGIN: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -93,6 +110,178 @@ pub async fn get_matter_status(
     Ok(Json(MatterStatus::from(&*matter.status().borrow())))
 }
 
+#[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
+pub struct CommissionRequest {
+    // What kind of code this is decides how the device is looked for:
+    // - a QR payload ("MT:…"): over BLE if the QR code says the device
+    //   supports it, and on the IP network;
+    // - an 11 or 21-digit manual pairing code (dashes and spaces allowed):
+    //   over BLE and on the IP network; also the codes another controller
+    //   shares;
+    // - an 8-digit setup PIN: on the IP network only.
+    pub code: String,
+    // Given to the node's devices: as is for one device, as "name 1",
+    // "name 2", … in endpoint order for more.
+    #[validate(length(min = 1, max = 60))]
+    pub name: Option<String>,
+    // Stored by matterjs-server and given to the Wi-Fi devices it
+    // commissions over BLE, this time and later.
+    #[validate(nested)]
+    pub wifi: Option<WifiCredentials>,
+    // A Thread operational dataset, as hex; stored like `wifi`.
+    #[validate(length(min = 2))]
+    pub thread_dataset: Option<String>,
+    // Only with a setup PIN: the device's address, to skip discovery.
+    pub ip_address: Option<IpAddr>,
+}
+
+#[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
+pub struct WifiCredentials {
+    #[validate(length(min = 1, max = 32))]
+    pub ssid: String,
+    pub password: String,
+}
+
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct CommissionedNode {
+    pub node_id: u64,
+    pub devices: Vec<DeviceState>,
+}
+
+// Can take minutes: the device is looked for for up to
+// `matter_commission_timeout`.
+#[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> } })]
+pub async fn commission(
+    _: TokenSession<AdminToken>,
+    mut db: PgConnection,
+    State(matter): State<MatterClient>,
+    State(devices): State<Devices>,
+    State(config): State<AppConfig>,
+    Valid(Json(request)): Valid<Json<CommissionRequest>>,
+) -> ApiResult<(StatusCode, Json<CommissionedNode>)> {
+    let invalid =
+        |message: &str| ApiError::Device(DeviceError::InvalidValue(String::from(message)));
+    let code = PairingCode::parse(&request.code).ok_or_else(|| {
+        invalid("code must be a QR payload, an 11 or 21-digit pairing code or an 8-digit setup PIN")
+    })?;
+    if request.ip_address.is_some() && !matches!(code, PairingCode::SetupPin(_)) {
+        return Err(invalid("ip_address can only be given with a setup PIN"));
+    }
+    // Checked first, so a taken name doesn't fail after the device is ours.
+    if let Some(name) = &request.name
+        && name_exists(&mut db, name).await?
+    {
+        return Err(ApiError::Api(StatusCode::CONFLICT));
+    }
+
+    if let Some(wifi) = request.wifi {
+        matter
+            .call(&SetWifiCredentials {
+                ssid: wifi.ssid,
+                credentials: wifi.password,
+            })
+            .await?;
+    }
+    if let Some(dataset) = request.thread_dataset {
+        matter.call(&SetThreadDataset { dataset }).await?;
+    }
+
+    let discovery_timeout_s = Some(config.matter_commission_timeout.as_secs());
+    let timeout = config.matter_commission_timeout + COMMISSION_MARGIN;
+    let node: MatterNode = match code {
+        PairingCode::Qr(code) => {
+            let payload = matter
+                .call(&ParseOnboardingPayload { code: code.clone() })
+                .await?;
+            // Looking over BLE for a device that isn't there would only
+            // slow discovery down.
+            let ble = match payload {
+                OnboardingPayload::Qr { payloads } => payloads.iter().any(|p| p.advertises_ble()),
+                OnboardingPayload::Manual {} => true,
+            };
+            let command = CommissionWithCode {
+                code,
+                network_only: !ble,
+                discovery_timeout_s,
+            };
+            matter.call_with_timeout(&command, timeout).await?
+        }
+        PairingCode::Manual(code) => {
+            let command = CommissionWithCode {
+                code,
+                network_only: false,
+                discovery_timeout_s,
+            };
+            matter.call_with_timeout(&command, timeout).await?
+        }
+        PairingCode::SetupPin(setup_pin_code) => {
+            let command = CommissionOnNetwork {
+                setup_pin_code,
+                ip_addr: request.ip_address.map(|ip| ip.to_string()),
+                discovery_timeout_s,
+            };
+            matter.call_with_timeout(&command, timeout).await?
+        }
+    };
+
+    let mut found = devices.devices_of(&node);
+    found.sort_by_key(|device| device.id);
+    if let Some(name) = request.name {
+        let names: Vec<SmartDevice> = if let [device] = found.as_slice() {
+            vec![SmartDevice::new(device.id, name)]
+        } else {
+            (1..)
+                .zip(&found)
+                .map(|(i, device)| SmartDevice::new(device.id, format!("{name} {i}")))
+                .collect()
+        };
+        // The node is ours by now: a failure here leaves it unnamed rather
+        // than failing the request.
+        match save_names(&mut db, &names).await {
+            Ok(()) => {
+                devices.set_names(
+                    names
+                        .into_iter()
+                        .filter_map(|row| Some((row.id()?, Some(row.name)))),
+                );
+                found = devices.devices_of(&node);
+                found.sort_by_key(|device| device.id);
+            }
+            Err(e) => warn!("Couldn't name the devices of node {}: {e}", node.node_id),
+        }
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CommissionedNode {
+            node_id: node.node_id.0,
+            devices: found,
+        }),
+    ))
+}
+
+// Decommissions the node (it leaves our fabric) and forgets its names.
+#[api_route(DELETE "/nodes/{node_id}" with AppState)]
+pub async fn remove_node(
+    node_id: u64,
+    _: TokenSession<AdminToken>,
+    mut db: PgConnection,
+    State(matter): State<MatterClient>,
+    State(devices): State<Devices>,
+    State(config): State<AppConfig>,
+) -> ApiResult<NoContent> {
+    let node_id = NodeId(node_id);
+    matter
+        .call_with_timeout(&RemoveNode { node_id }, config.matter_commission_timeout)
+        .await?;
+    delete_node_names(&mut db, node_id).await?;
+    devices.forget_node(node_id);
+    Ok(NoContent)
+}
+
 pub fn router() -> ApiRouter<AppState> {
-    ApiRouter::new().typed_api_route(get_matter_status)
+    ApiRouter::new()
+        .typed_api_route(get_matter_status)
+        .typed_api_route(commission)
+        .typed_api_route(remove_node)
 }

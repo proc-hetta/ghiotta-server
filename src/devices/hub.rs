@@ -32,18 +32,25 @@ struct HubState {
     seq: u64,
     connected: bool,
     devices: HashMap<DeviceId, DeviceState>,
+    // From the database; applied to every projected device.
+    names: HashMap<DeviceId, String>,
     // `None` once the hub task has stopped: open streams end and new ones
     // can't start, instead of waiting for updates that never come.
     updates: Option<broadcast::Sender<Arc<DeviceUpdate>>>,
 }
 
 impl Hub {
-    pub(super) fn spawn(matter: MatterClient, shutdown: CancellationToken) -> Arc<Self> {
+    pub(super) fn spawn(
+        matter: MatterClient,
+        names: HashMap<DeviceId, String>,
+        shutdown: CancellationToken,
+    ) -> Arc<Self> {
         let hub = Arc::new(Self {
             state: RwLock::new(HubState {
                 seq: 0,
                 connected: false,
                 devices: HashMap::new(),
+                names,
                 updates: Some(broadcast::channel(UPDATES_CAPACITY).0),
             }),
         });
@@ -72,6 +79,37 @@ impl Hub {
             devices,
         };
         Some((snapshot, updates))
+    }
+
+    pub(super) fn name(&self, devices: &mut [DeviceState]) {
+        let state = self.state();
+        for device in devices {
+            device.name = state.names.get(&device.id).cloned();
+        }
+    }
+
+    pub(super) fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
+        let mut state = self.state_mut();
+        for (id, name) in names {
+            match &name {
+                Some(name) => state.names.insert(id, name.clone()),
+                None => state.names.remove(&id),
+            };
+            if let Some(device) = state.devices.get(&id)
+                && device.name != name
+            {
+                let device = DeviceState {
+                    name,
+                    ..device.clone()
+                };
+                state.devices.insert(id, device.clone());
+                state.publish(DeviceUpdateKind::Changed(device));
+            }
+        }
+    }
+
+    pub(super) fn forget_node(&self, node_id: NodeId) {
+        self.state_mut().names.retain(|id, _| id.node_id != node_id);
     }
 
     fn state(&self) -> RwLockReadGuard<'_, HubState> {
@@ -105,7 +143,11 @@ impl Hub {
             }
         };
 
+        let mut fresh = fresh;
         let mut state = self.state_mut();
+        for device in &mut fresh {
+            device.name = state.names.get(&device.id).cloned();
+        }
         if state.connected != connected {
             state.connected = connected;
             state.publish(DeviceUpdateKind::Connection { connected });

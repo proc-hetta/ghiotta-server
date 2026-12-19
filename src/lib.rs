@@ -43,6 +43,7 @@ use tracing::Level;
 use crate::devices::Devices;
 use crate::errors::ApiError;
 use crate::matter::MatterClient;
+use crate::models::smart_device::load_names;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 pub type PgPool = Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;
@@ -71,6 +72,10 @@ pub struct AppConfig {
     #[serde_inline_default(Duration::from_secs(10))]
     #[serde(with = "humantime_serde")]
     pub matter_request_timeout: Duration,
+    // Commissioning looks for the device for up to this long.
+    #[serde_inline_default(Duration::from_secs(300))]
+    #[serde(with = "humantime_serde")]
+    pub matter_commission_timeout: Duration,
 }
 
 #[derive(Clone, FromRef)]
@@ -164,8 +169,8 @@ pub async fn run_migrations(connection: AsyncPgConnection) -> anyhow::Result<()>
 /// # Errors
 ///
 /// Returns an error if the database pool cannot be created, if getting a
-/// connection or running the migrations fails, or if the HTTP client cannot
-/// be built.
+/// connection, running the migrations or loading the device names fails, or
+/// if the HTTP client cannot be built.
 pub async fn make_server(
     config: AppConfig,
     shutdown: CancellationToken,
@@ -191,7 +196,10 @@ pub async fn make_server(
         shutdown.child_token(),
     );
 
-    let devices = Devices::spawn(matter.clone(), shutdown.child_token());
+    let names = load_names(&mut *db_pool.get().await?)
+        .await
+        .context("loading device names")?;
+    let devices = Devices::spawn(matter.clone(), names, shutdown.child_token());
     let state = AppState {
         config,
         db_pool: db_pool.clone(),

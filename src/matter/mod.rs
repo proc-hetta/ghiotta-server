@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod clusters;
 pub mod commands;
+pub mod commissioning;
 mod connection;
 pub mod device_types;
 pub mod error;

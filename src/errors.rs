@@ -7,7 +7,7 @@ use http::StatusCode;
 
 use crate::devices::DeviceError;
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{ErrorCode, Status};
+use crate::matter::protocol::{CommissionFailureReason, ErrorCode, Status};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -94,6 +94,19 @@ fn matter_error_status(e: &MatterError) -> StatusCode {
             status: Some(status),
             ..
         } if device_status(*status) != StatusCode::BAD_GATEWAY => device_status(*status),
+        MatterError::Server {
+            reason: Some(reason),
+            ..
+        } => match reason {
+            // No device answered with this code.
+            CommissionFailureReason::NotDiscovered => StatusCode::NOT_FOUND,
+            // A wrong or malformed code, or a device that isn't certified.
+            CommissionFailureReason::PasscodeMismatch
+            | CommissionFailureReason::InvalidPayload
+            | CommissionFailureReason::AttestationRejected => StatusCode::UNPROCESSABLE_ENTITY,
+            CommissionFailureReason::Timeout => StatusCode::GATEWAY_TIMEOUT,
+            CommissionFailureReason::Other => StatusCode::BAD_GATEWAY,
+        },
         MatterError::Server { code, .. } => match code {
             ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => {
                 StatusCode::SERVICE_UNAVAILABLE

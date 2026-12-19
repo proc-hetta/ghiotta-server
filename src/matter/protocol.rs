@@ -92,6 +92,21 @@ pub struct ErrorResponse {
     pub status: Option<Status>,
     #[serde(default)]
     pub cluster_status: Option<u8>,
+    // Set when commissioning fails.
+    #[serde(default)]
+    pub reason: Option<CommissionFailureReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CommissionFailureReason {
+    NotDiscovered,
+    PasscodeMismatch,
+    InvalidPayload,
+    AttestationRejected,
+    Timeout,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, Deserialize)]

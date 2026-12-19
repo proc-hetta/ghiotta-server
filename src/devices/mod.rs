@@ -4,6 +4,7 @@ pub mod project;
 mod units;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::matter::MatterClient;
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{EndpointId, NodeId};
+use crate::matter::protocol::{EndpointId, MatterNode, NodeId};
 
 // One controllable thing: a Matter endpoint. Written "node:endpoint", e.g. "5:1".
 #[derive(
@@ -77,6 +78,8 @@ pub enum DeviceKind {
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DeviceState {
     pub id: DeviceId,
+    // Given by the user; `null` until named.
+    pub name: Option<String>,
     pub kind: DeviceKind,
     // The node is reachable and matterjs-server is connected.
     pub online: bool,
@@ -194,10 +197,35 @@ pub struct Devices {
 }
 
 impl Devices {
+    // `names` are the stored device names.
     #[must_use]
-    pub fn spawn(matter: MatterClient, shutdown: CancellationToken) -> Self {
-        let hub = hub::Hub::spawn(matter.clone(), shutdown);
+    pub fn spawn(
+        matter: MatterClient,
+        names: HashMap<DeviceId, String>,
+        shutdown: CancellationToken,
+    ) -> Self {
+        let hub = hub::Hub::spawn(matter.clone(), names, shutdown);
         Self { matter, hub }
+    }
+
+    // The devices of a node that may not have reached the hub yet, e.g. one
+    // just commissioned, with their names.
+    #[must_use]
+    pub fn devices_of(&self, node: &MatterNode) -> Vec<DeviceState> {
+        let mut devices = project::devices(node, self.matter.is_connected());
+        self.hub.name(&mut devices);
+        devices
+    }
+
+    // Records changed names (`None` removes one); devices that exist are
+    // published again with their new name.
+    pub fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
+        self.hub.set_names(names);
+    }
+
+    // Forgets the names of a removed node.
+    pub fn forget_node(&self, node_id: NodeId) {
+        self.hub.forget_node(node_id);
     }
 
     #[must_use]
