@@ -27,6 +27,8 @@ indexmap = "2.14.2"
 num_enum = "0.7.6"
 parking_lot = "0.13"
 problem_details = { version = "0.11.0", features = ["axum"] }
+# The crypto provider (aws-lc-rs) for tokio-tungstenite's `wss://` support.
+rustls = "0.23"
 schemars = { version = "0.9", features = ["uuid1"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.229", features = ["rc"] }
@@ -36,7 +38,7 @@ serde_with = { version = "3.25.0", default-features = false, features = ["macros
 strum = { version = "0.28.0", features = ["derive"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-tungstenite = "0.30.0"
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 tokio-util = "0.7.20"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["catch-panic", "trace"] }

@@ -122,20 +122,23 @@ impl MatterClient {
 
         let (reply_tx, reply_rx) = oneshot::channel();
         let _guard = PendingGuard::register(&self.inner, message_id, reply_tx);
-        self.inner
-            .outgoing
-            .send(Outgoing {
-                epoch,
-                message_id,
-                frame,
-            })
+        // The timeout covers queueing the frame too: the queue can be full
+        // while the connection is stuck.
+        let exchange = async {
+            self.inner
+                .outgoing
+                .send(Outgoing {
+                    epoch,
+                    message_id,
+                    frame,
+                })
+                .await
+                .map_err(|_| MatterError::Disconnected)?;
+            reply_rx.await.map_err(|_| MatterError::Disconnected)?
+        };
+        let result = tokio::time::timeout(timeout, exchange)
             .await
-            .map_err(|_| MatterError::Disconnected)?;
-
-        let result = tokio::time::timeout(timeout, reply_rx)
-            .await
-            .map_err(|_| MatterError::Timeout)?
-            .map_err(|_| MatterError::Disconnected)??;
+            .map_err(|_| MatterError::Timeout)??;
         Ok(serde_json::from_value(result)?)
     }
 

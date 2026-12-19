@@ -178,6 +178,11 @@ pub async fn make_server(
     config: AppConfig,
     shutdown: CancellationToken,
 ) -> anyhow::Result<IntoMakeServiceWithConnectInfo<Router, SocketAddr>> {
+    // For `wss://`. Chosen explicitly: with several providers among the
+    // dependencies' features, rustls would panic instead of picking one. An
+    // error only means one is installed already.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
     let db_pool = make_db_pool(
         config.db_url.expose_secret(),
         config.db_statement_timeout,

@@ -4,6 +4,7 @@ use std::time::Duration;
 use futures::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use tokio_tungstenite::tungstenite::{Bytes, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tokio_util::sync::CancellationToken;
@@ -23,6 +24,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 // A ping is sent at every tick; if the previous one got no pong by then, the
 // connection is considered dead. Detects half-open TCP connections.
 const PING_INTERVAL: Duration = Duration::from_secs(20);
+// A send that takes longer means the connection is stuck: the peer stopped
+// reading, or the connection is half-open with a full buffer.
+const SEND_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LOGGED_FRAME: usize = 500;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -37,6 +41,8 @@ enum SessionEnd {
     ServerShutdown,
     #[error("no pong within {PING_INTERVAL:?}")]
     PingTimeout,
+    #[error("sending took longer than {SEND_TIMEOUT:?}")]
+    SendTimeout,
     #[error("handshake timed out after {HANDSHAKE_TIMEOUT:?}")]
     HandshakeTimeout,
     #[error("unexpected handshake: {0}")]
@@ -131,6 +137,9 @@ async fn session(
     *backoff = MIN_BACKOFF;
 
     let mut ping = tokio::time::interval(PING_INTERVAL);
+    // After a stall, the next ping waits a full interval for the pong
+    // instead of missed ticks firing at once and timing it out.
+    ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     ping.reset();
     let mut awaiting_pong = false;
     loop {
@@ -147,7 +156,7 @@ async fn session(
             },
             Some(frame) = outgoing.recv() => {
                 if frame.epoch == epoch {
-                    socket.send(Message::text(frame.frame)).await.map_err(SessionEnd::from)
+                    send(&mut socket, Message::text(frame.frame)).await
                 } else {
                     drop_frame(inner, &frame);
                     Ok(())
@@ -158,7 +167,7 @@ async fn session(
                     Err(SessionEnd::PingTimeout)
                 } else {
                     awaiting_pong = true;
-                    socket.send(Message::Ping(Bytes::new())).await.map_err(SessionEnd::from)
+                    send(&mut socket, Message::Ping(Bytes::new())).await
                 }
             }
         };
@@ -223,6 +232,10 @@ async fn handshake(inner: &Inner, url: &str, epoch: u64) -> Result<Socket, Sessi
             other => debug!("Ignoring frame during handshake: {other:?}"),
         }
     };
+    // An early `server_info_updated` may have changed it.
+    if !server_info.is_compatible() {
+        return Err(SessionEnd::Incompatible(server_info));
+    }
 
     info!(
         "Connected to matterjs-server {} (schema {}), {} nodes",
@@ -271,22 +284,33 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Incoming::Success(response) => inner.complete(response.message_id, Ok(response.result)),
         Incoming::Error(response) => inner.complete(response.message_id, Err(response.into())),
         Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
-        Incoming::Event(event) => handle_event(inner, event),
+        Incoming::Event(event) => handle_event(inner, event)?,
         Incoming::UnknownEvent { event } => debug!("Ignoring matterjs-server event {event}"),
         Incoming::ServerInfo(_) => debug!("Ignoring unexpected server_info"),
     }
     Ok(())
 }
 
-fn handle_event(inner: &Inner, event: MatterEvent) {
+fn handle_event(inner: &Inner, event: MatterEvent) -> Result<(), SessionEnd> {
     trace!("matterjs-server event: {event:?}");
     if let MatterEvent::ServerInfoUpdated(info) = &event {
         info!("matterjs-server info updated: {info:?}");
+        if !info.is_compatible() {
+            return Err(SessionEnd::Incompatible(info.clone()));
+        }
         inner
             .status
             .send_replace(ConnectionStatus::Connected(info.clone()));
     }
     inner.apply(event);
+    Ok(())
+}
+
+async fn send(socket: &mut Socket, message: Message) -> Result<(), SessionEnd> {
+    match tokio::time::timeout(SEND_TIMEOUT, socket.send(message)).await {
+        Ok(result) => result.map_err(SessionEnd::from),
+        Err(_) => Err(SessionEnd::SendTimeout),
+    }
 }
 
 fn drop_frame(inner: &Inner, frame: &Outgoing) {
