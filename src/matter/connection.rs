@@ -256,7 +256,12 @@ async fn next_incoming(socket: &mut Socket) -> Result<Incoming, SessionEnd> {
     loop {
         match socket.next().await {
             Some(Ok(Message::Text(text))) => match serde_json::from_str(text.as_str()) {
-                Ok(incoming) => return Ok(incoming),
+                Ok(incoming) => {
+                    if let Incoming::UnknownEvent { event } = &incoming {
+                        log_unknown_event(event, text.as_str());
+                    }
+                    return Ok(incoming);
+                }
                 Err(e) => warn!(
                     "Unparseable frame from matterjs-server: {e}: {}",
                     truncate(text.as_str())
@@ -286,14 +291,7 @@ fn handle_frame(inner: &Inner, text: &str) -> Result<(), SessionEnd> {
         Incoming::Error(response) => inner.complete(response.message_id, Err(response.into())),
         Incoming::Event(MatterEvent::ServerShutdown(_)) => return Err(SessionEnd::ServerShutdown),
         Incoming::Event(event) => handle_event(inner, event)?,
-        // A known event that didn't parse is lost, and the cache may be
-        // stale until the next update of that node.
-        Incoming::UnknownEvent { event } if MatterEvent::VARIANTS.contains(&event.as_str()) => {
-            if let Err(e) = serde_json::from_str::<MatterEvent>(text) {
-                warn!("Malformed matterjs-server event {event}: {e}");
-            }
-        }
-        Incoming::UnknownEvent { event } => debug!("Ignoring matterjs-server event {event}"),
+        Incoming::UnknownEvent { event } => log_unknown_event(&event, text),
         Incoming::ServerInfo(_) => debug!("Ignoring unexpected server_info"),
     }
     Ok(())
@@ -312,6 +310,18 @@ fn handle_event(inner: &Inner, event: MatterEvent) -> Result<(), SessionEnd> {
     }
     inner.apply(event);
     Ok(())
+}
+
+// A known event that didn't parse is lost, and the cache may be stale until
+// the next update of that node: a warning, with the parse error.
+fn log_unknown_event(event: &str, text: &str) {
+    if MatterEvent::VARIANTS.contains(&event)
+        && let Err(e) = serde_json::from_str::<MatterEvent>(text)
+    {
+        warn!("Malformed matterjs-server event {event}: {e}");
+    } else {
+        debug!("Ignoring matterjs-server event {event}");
+    }
 }
 
 async fn send(socket: &mut Socket, message: Message) -> Result<(), SessionEnd> {
