@@ -76,17 +76,6 @@ pub async fn save_names(db: &mut AsyncPgConnection, names: &[SmartDevice]) -> Qu
 /// # Errors
 ///
 /// Returns an error if the query fails.
-pub async fn name_exists(db: &mut AsyncPgConnection, name: &str) -> QueryResult<bool> {
-    diesel::select(diesel::dsl::exists(
-        smart_devices::table.filter(smart_devices::name.eq(name)),
-    ))
-    .get_result(db)
-    .await
-}
-
-/// # Errors
-///
-/// Returns an error if the query fails.
 pub async fn delete_node_names(db: &mut AsyncPgConnection, node_id: NodeId) -> QueryResult<()> {
     diesel::delete(smart_devices::table.filter(smart_devices::node_id.eq(node_id_column(node_id))))
         .execute(db)

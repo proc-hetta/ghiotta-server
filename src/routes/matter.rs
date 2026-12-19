@@ -7,6 +7,8 @@ use axum::extract::State;
 use axum::response::NoContent;
 use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
+use diesel::result::DatabaseErrorKind;
+use diesel::result::Error::DatabaseError;
 use http::StatusCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,7 @@ use crate::matter::commissioning::{
 };
 use crate::matter::protocol::{MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
-use crate::models::smart_device::{SmartDevice, delete_node_names, name_exists, save_names};
+use crate::models::smart_device::{SmartDevice, delete_node_names, save_names};
 use crate::{ApiResult, AppConfig, AppState};
 
 // After discovery the device still has to be paired and interviewed.
@@ -146,6 +148,9 @@ pub struct WifiCredentials {
 pub struct CommissionedNode {
     pub node_id: u64,
     pub devices: Vec<DeviceState>,
+    // The requested name (or a suffixed one) belongs to another device, so
+    // the devices are unnamed; rename them with `PUT /devices/{id}/name`.
+    pub name_conflict: bool,
 }
 
 // Can take minutes: the device is looked for for up to
@@ -166,12 +171,6 @@ pub async fn commission(
     })?;
     if request.ip_address.is_some() && !matches!(code, PairingCode::SetupPin(_)) {
         return Err(invalid("ip_address can only be given with a setup PIN"));
-    }
-    // Checked first, so a taken name doesn't fail after the device is ours.
-    if let Some(name) = &request.name
-        && name_exists(&mut db, name).await?
-    {
-        return Err(ApiError::Api(StatusCode::CONFLICT));
     }
 
     if let Some(wifi) = request.wifi {
@@ -224,6 +223,7 @@ pub async fn commission(
         }
     };
 
+    let mut name_conflict = false;
     let mut found = devices.devices_of(&node);
     found.sort_by_key(|device| device.id);
     if let Some(name) = request.name {
@@ -235,8 +235,9 @@ pub async fn commission(
                 .map(|(i, device)| SmartDevice::new(device.id, format!("{name} {i}")))
                 .collect()
         };
-        // The node is ours by now: a failure here leaves it unnamed rather
-        // than failing the request.
+        // The node is commissioned by now, so a failure leaves it unnamed
+        // rather than failing the request. The names can't be checked
+        // earlier: they depend on the endpoints, known only now.
         match save_names(&mut db, &names).await {
             Ok(()) => {
                 devices.set_names(
@@ -247,6 +248,7 @@ pub async fn commission(
                 found = devices.devices_of(&node);
                 found.sort_by_key(|device| device.id);
             }
+            Err(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => name_conflict = true,
             Err(e) => warn!("Couldn't name the devices of node {}: {e}", node.node_id),
         }
     }
@@ -255,6 +257,7 @@ pub async fn commission(
         StatusCode::CREATED,
         Json(CommissionedNode {
             node_id: node.node_id.0,
+            name_conflict,
             devices: found,
         }),
     ))
