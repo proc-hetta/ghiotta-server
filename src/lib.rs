@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aide::axum::ApiRouter;
-use aide::openapi::OpenApi;
+use aide::openapi::{OpenApi, SecurityScheme};
 use aide::swagger::Swagger;
 use anyhow::{Context, anyhow};
 use axum::extract::FromRef;
@@ -32,6 +32,7 @@ use diesel_async::{AsyncMigrationHarness, AsyncPgConnection, RunQueryDsl, Simple
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use futures::FutureExt;
 use http::StatusCode;
+use indexmap::IndexMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
@@ -44,6 +45,7 @@ use tracing::{Level, error, info, warn};
 
 use crate::devices::Devices;
 use crate::errors::{ApiError, problem_for_plain_errors};
+use crate::extractors::BEARER_AUTH;
 use crate::matter::MatterClient;
 use crate::models::preset::load_presets;
 use crate::models::smart_device::load_names;
@@ -263,7 +265,16 @@ where
         .on_request(DefaultOnRequest::new().level(Level::INFO))
         .on_response(DefaultOnResponse::new().level(Level::INFO));
 
-    api_router.with_state(state).finish_api(&mut api_doc).layer(
+    let bearer = SecurityScheme::Http {
+        scheme: String::from("bearer"),
+        bearer_format: Some(String::from("UUID")),
+        description: Some(String::from("An authorized device's token")),
+        extensions: IndexMap::default(),
+    };
+    let router = api_router
+        .with_state(state)
+        .finish_api_with(&mut api_doc, |api| api.security_scheme(BEARER_AUTH, bearer));
+    router.layer(
         ServiceBuilder::new()
             .layer(trace_layer)
             // A panicking handler answers 500 instead of dropping the

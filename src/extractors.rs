@@ -86,13 +86,16 @@ where
     }
 }
 
+// The OpenAPI security scheme of the tokens.
+pub const BEARER_AUTH: &str = "bearerAuth";
+
 impl<FT> OperationInput for TokenSession<FT> {
     fn operation_input(
         _: &mut aide::generate::GenContext,
         operation: &mut aide::openapi::Operation,
     ) {
         operation.security.push(indexmap! {
-            String::from("bearerAuth") => vec![],
+            String::from(BEARER_AUTH) => vec![],
         });
     }
 }
