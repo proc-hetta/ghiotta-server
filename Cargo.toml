@@ -25,7 +25,7 @@ http = "1.6.0"
 humantime-serde = "1.1.1"
 indexmap = "2.14.2"
 num_enum = "0.7.6"
-parking_lot = "0.13"
+parking_lot = "0.12"
 problem_details = { version = "0.11.0", features = ["axum"] }
 # The crypto provider (aws-lc-rs) for tokio-tungstenite's `wss://` support.
 rustls = "0.23"
