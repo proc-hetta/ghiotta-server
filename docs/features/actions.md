@@ -1,0 +1,93 @@
+# Actions
+
+[← Features](README.md) · algorithm: [Actions and presets](../algorithms/actions-and-presets.md)
+
+`POST /devices/{id}/actions` sends one high-level action to a device, in the API's units. The body is tagged by
+`action`. The server answers **202 Accepted** (no body) as soon as the device has **accepted** the command; the new
+state follows on the [event stream](event-stream.md) and in `GET /devices/{id}` when the device reports it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant API as ghiotta-server
+    participant M as matterjs-server
+    participant D as Device
+
+    C->>API: POST /devices/7:1/actions {"action":"set_brightness","brightness":40}
+    API->>API: supported? value valid? convert 40 % → level
+    API->>M: device_command moveToLevelWithOnOff {level: 101}
+    M->>D: Invoke
+    D-->>M: status SUCCESS
+    M-->>API: result null
+    API-->>C: 202 Accepted
+    D-->>M: report CurrentLevel = 101, OnOff = true
+    M-->>API: attribute_updated × 2
+    Note over API: hub batches for 75 ms
+    API-->>C: SSE event: device {…"brightness":40,"on":true…}
+```
+
+## Catalogue
+
+| `action` | Fields | Kinds | Matter | Notes |
+|---|---|---|---|---|
+| `on` | | light, relay, AC, fan with OnOff | OnOff `on` | |
+| `off` | | same | OnOff `off` | |
+| `toggle` | | same | OnOff `toggle` | |
+| `on_for` | `seconds` 1–6553 | lights, relays with Lighting feature | OnOff `onWithTimedOff` | On now, off after at least `seconds`. The device keeps the timer. |
+| `set_power_on_behavior` | `power_on_behavior`: `off`, `on`, `toggle`, `previous` | devices reporting `StartUpOnOff` | write OnOff `StartUpOnOff` | `previous` writes `null`. |
+| `set_brightness` | `brightness` 1–100 | dimmable | LevelControl `moveToLevelWithOnOff` | **Also switches the device on.** Device default transition. |
+| `set_brightness_only` | `brightness` 1–100 | dimmable | LevelControl `moveToLevel` with ExecuteIfOff | Doesn't switch on or off; a light that is off shows it when it next turns on. |
+| `set_color_temperature` | `kelvin` > 15 | CT lights | ColorControl `moveToColorTemperature` | Clamped to the light's physical range. Applied even while off. |
+| `set_color_hs` | `hue` 0–360, `saturation` 0–100 | HS lights | ColorControl `moveToHueAndSaturation` | 360° = 0°. Applied even while off. |
+| `set_color_xy` | `x`, `y` 0–1 | XY lights | ColorControl `moveToColor` | CIE 1931. Applied even while off. |
+| `identify` | `seconds` (0 stops) | devices with Identify | Identify `identify` | |
+| `trigger_effect` | `effect`: `blink`, `breathe`, `okay`, `channel_change`, `finish`, `stop` | only if the device lists the command | Identify `triggerEffect` | `finish` ends after the current cycle, `stop` at once. |
+| `open` | | covers | WindowCovering `upOrOpen` | |
+| `close` | | covers | WindowCovering `downOrClose` | |
+| `stop` | | covers | WindowCovering `stopMotion` | |
+| `set_position` | `position` 0–100 (% open) | covers with lift position | WindowCovering `goToLiftPercentage` | Converted to hundredths **closed**. |
+| `set_tilt` | `tilt` 0–100 (% open) | covers with tilt position | WindowCovering `goToTiltPercentage` | |
+| `set_mode` | `mode`, one of the device's `modes` | thermostats | write Thermostat `SystemMode` | 422 for a mode not in `modes`. |
+| `set_heating_setpoint` | `celsius` | thermostats with heating | write `OccupiedHeatingSetpoint` | Clamped to `Min/MaxHeatSetpointLimit` (default 7–30 °C). |
+| `set_cooling_setpoint` | `celsius` | thermostats with cooling | write `OccupiedCoolingSetpoint` | Clamped to `Min/MaxCoolSetpointLimit` (default 16–32 °C). |
+| `set_fan_mode` | `fan_mode`, one of the device's `fan_modes` | fans, ACs | write FanControl `FanMode` | 422 for a mode not in `fan_modes`. |
+
+## Validation rules
+
+```mermaid
+flowchart TD
+    req["POST /devices/{id}/actions"] --> parse{"body parses<br/>as Action?"}
+    parse -->|"no"| e4xx["400 / 415 / 422 (axum)"]
+    parse -->|"yes"| known{"node in cache and<br/>endpoint is a device?"}
+    known -->|"no"| e404["404 not_found"]
+    known -->|"yes"| reach{"bridge says<br/>Reachable = false?"}
+    reach -->|"yes"| e503u["503 offline (Unreachable)"]
+    reach -->|"no"| sup{"action in the<br/>device's actions?"}
+    sup -->|"no"| e422u["422 unsupported"]
+    sup -->|"yes"| dom{"value inside<br/>its domain?"}
+    dom -->|"no"| e422v["422 invalid_value"]
+    dom -->|"yes"| clamp["clamp to the device's own range<br/>(level, mireds, setpoint limits)"]
+    clamp --> send["device_command / write_attribute"]
+    send --> res{"result"}
+    res -->|"success"| ok["202"]
+    res -->|"error"| map["mapped by DeviceErrorKind<br/>404 / 422 / 503 / 504 / 502"]
+```
+
+- **Out of domain → rejected:** brightness 0 or 101, hue 361, x 1.5, a position above 100, `on_for` 0 seconds, a
+  temperature that doesn't fit Matter's `int16` hundredths, a mode the device doesn't offer.
+- **Inside the domain but outside the device's range → clamped:** 1500 K on a 2000–6500 K bulb becomes 2000 K;
+  35 °C on a thermostat limited to 30 °C becomes 30 °C.
+- **`actions` is the contract.** Anything not listed in the device's `actions` is refused with 422 before contacting
+  it, so the device-status mappings (e.g. `UNSUPPORTED_COMMAND`) are only a safety net.
+
+## Semantics worth knowing
+
+- **202 means accepted, not done.** A light with a transition reports intermediate levels about once per second;
+  the event stream shows them, batched.
+- **A timeout doesn't mean nothing happened** (504): the device may still have executed the command. The server
+  never retries state-changing commands; the client decides.
+- **Colour while off.** Colour commands carry ExecuteIfOff, so a preset can set the colour first and then the level
+  without a flash of the old colour.
+- **Thermostat setpoints and the mode are attribute writes**, not commands; the device answers with a per-path
+  status (`CONSTRAINT_ERROR` → 422).
