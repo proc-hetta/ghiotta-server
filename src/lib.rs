@@ -8,6 +8,7 @@ mod routes;
 pub mod schema;
 
 use std::any::Any;
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,7 @@ use diesel_async::{AsyncMigrationHarness, AsyncPgConnection, RunQueryDsl, Simple
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use futures::FutureExt;
 use http::StatusCode;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
 use tokio_util::sync::CancellationToken;
@@ -56,7 +58,8 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub struct AppConfig {
     #[serde_inline_default(SocketAddr::from(([127, 0, 0, 1], 8000)))]
     pub bind_address: SocketAddr,
-    pub db_url: String,
+    // May hold the password: kept out of `Debug`, and so out of the log.
+    pub db_url: SecretString,
     #[serde_inline_default(Duration::from_secs(30))]
     #[serde(with = "humantime_serde")]
     pub db_statement_timeout: Duration,
@@ -86,7 +89,10 @@ pub struct AppState {
 /// Builds the Postgres connection pool.
 ///
 /// Every new connection is configured with the given `statement_timeout` and
-/// `idle_in_transaction_session_timeout`, and with JIT disabled.
+/// `idle_in_transaction_session_timeout`, and with JIT disabled. Getting a
+/// connection fails after `wait_timeout` waiting for a free slot, and again
+/// after `wait_timeout` opening a new connection, so an unreachable database
+/// fails requests instead of hanging them.
 ///
 /// # Errors
 ///
@@ -103,6 +109,7 @@ pub fn make_db_pool(
     let manager = AsyncDieselConnectionManager::<AsyncPgConnection>::new(db_url);
     let db_pool = Pool::builder(manager)
         .wait_timeout(wait_timeout)
+        .create_timeout(wait_timeout)
         .runtime(Tokio1)
         .post_create(Hook::async_fn(move |conn: &mut AsyncPgConnection, _| {
             async move {
@@ -172,7 +179,7 @@ pub async fn make_server(
     shutdown: CancellationToken,
 ) -> anyhow::Result<IntoMakeServiceWithConnectInfo<Router, SocketAddr>> {
     let db_pool = make_db_pool(
-        &config.db_url,
+        config.db_url.expose_secret(),
         config.db_statement_timeout,
         config.db_idle_in_transaction_timeout,
         Some(Duration::from_secs(10)),
@@ -252,60 +259,88 @@ fn panic_response(panic: Box<dyn Any + Send + 'static>) -> axum::response::Respo
     ApiError::Api(StatusCode::INTERNAL_SERVER_ERROR).into_response()
 }
 
-/// Waits for a shutdown signal (see [`wait_for_signal`]), then shuts the
-/// server down through `handle`.
-///
-/// It first requests a graceful shutdown. After a 15-second grace period it
-/// closes any connections that are still open.
-///
-/// # Panics
-///
-/// Panics if a signal handler cannot be registered, for example when called
-/// outside a Tokio runtime.
+// How long open connections get to finish after a shutdown signal.
+const SHUTDOWN_GRACE_PERIOD: Duration = Duration::from_secs(15);
+
+/// Waits for a shutdown signal, then shuts the server down through `handle`:
+/// gracefully, and after [`SHUTDOWN_GRACE_PERIOD`] by closing the connections
+/// that are still open.
 pub async fn watch_shutdown<A: axum_server::Address>(
     handle: axum_server::Handle<A>,
     shutdown: CancellationToken,
+    mut signals: ShutdownSignals,
 ) {
-    let signal = wait_for_signal().await;
-
+    let signal = signals.recv().await;
     warn!("Received {signal}. Requesting shutdown.");
     shutdown.cancel();
-    handle.graceful_shutdown(None);
-
-    info!("Shutdown requested. Waiting for pending I/O...");
-    tokio::time::sleep(Duration::from_secs(15)).await;
-
-    warn!("Grace period elapsed. Terminating remaining connections.");
-    handle.shutdown();
+    info!("Waiting up to {SHUTDOWN_GRACE_PERIOD:?} for open connections");
+    handle.graceful_shutdown(Some(SHUTDOWN_GRACE_PERIOD));
 }
 
-/// Waits for `SIGINT`, `SIGTERM` or `SIGQUIT` and returns the signal's name.
+/// The signals that shut the server down: `SIGINT`, `SIGTERM` and `SIGQUIT`.
 #[cfg(unix)]
-async fn wait_for_signal() -> &'static str {
-    use tokio::signal::unix::SignalKind;
+pub struct ShutdownSignals {
+    sigint: tokio::signal::unix::Signal,
+    sigterm: tokio::signal::unix::Signal,
+    sigquit: tokio::signal::unix::Signal,
+}
 
-    let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt()).unwrap();
-    let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate()).unwrap();
-    let mut sigquit = tokio::signal::unix::signal(SignalKind::quit()).unwrap();
+#[cfg(unix)]
+impl ShutdownSignals {
+    /// Registers the handlers, before the server starts, so a failure stops
+    /// it instead of leaving it unable to shut down.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a handler can't be registered.
+    pub fn register() -> io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
 
-    tokio::select! {
-        _ = sigint.recv() => "SIGINT",
-        _ = sigterm.recv() => "SIGTERM",
-        _ = sigquit.recv() => "SIGQUIT",
+        Ok(Self {
+            sigint: signal(SignalKind::interrupt())?,
+            sigterm: signal(SignalKind::terminate())?,
+            sigquit: signal(SignalKind::quit())?,
+        })
+    }
+
+    async fn recv(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.sigint.recv() => "SIGINT",
+            _ = self.sigterm.recv() => "SIGTERM",
+            _ = self.sigquit.recv() => "SIGQUIT",
+        }
     }
 }
 
-/// Waits for Ctrl+C or Ctrl+Break and returns the event's name.
+/// The events that shut the server down: Ctrl+C and Ctrl+Break.
 ///
 /// Windows has no Unix signals; this lets the server build and run there for
 /// development.
 #[cfg(windows)]
-async fn wait_for_signal() -> &'static str {
-    let mut ctrl_c = tokio::signal::windows::ctrl_c().unwrap();
-    let mut ctrl_break = tokio::signal::windows::ctrl_break().unwrap();
+pub struct ShutdownSignals {
+    ctrl_c: tokio::signal::windows::CtrlC,
+    ctrl_break: tokio::signal::windows::CtrlBreak,
+}
 
-    tokio::select! {
-        _ = ctrl_c.recv() => "Ctrl+C",
-        _ = ctrl_break.recv() => "Ctrl+Break",
+#[cfg(windows)]
+impl ShutdownSignals {
+    /// Registers the handlers, before the server starts, so a failure stops
+    /// it instead of leaving it unable to shut down.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a handler can't be registered.
+    pub fn register() -> io::Result<Self> {
+        Ok(Self {
+            ctrl_c: tokio::signal::windows::ctrl_c()?,
+            ctrl_break: tokio::signal::windows::ctrl_break()?,
+        })
+    }
+
+    async fn recv(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.ctrl_c.recv() => "Ctrl+C",
+            _ = self.ctrl_break.recv() => "Ctrl+Break",
+        }
     }
 }

@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
-use ghiotta_server::AppConfig;
+use ghiotta_server::{AppConfig, ShutdownSignals};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -37,12 +37,15 @@ async fn run() -> anyhow::Result<()> {
 
     info!("Using config: {config:?}");
 
+    let signals =
+        ShutdownSignals::register().context("failed to register the shutdown signal handlers")?;
     let shutdown = CancellationToken::new();
     let service = ghiotta_server::make_server(config, shutdown.clone()).await?;
     let server_handle = ServerHandle::new();
     tokio::task::spawn(ghiotta_server::watch_shutdown(
         server_handle.clone(),
         shutdown,
+        signals,
     ));
 
     axum_server::bind(bind_addr)
