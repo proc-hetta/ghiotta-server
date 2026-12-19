@@ -24,11 +24,11 @@ use tracing::error;
 use validator::Validate;
 
 use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, Devices};
-use crate::errors::{BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
+use crate::errors::{ApiResult, BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::routes::NAME_MAX_LEN;
-use crate::{ApiResult, AppState, Revocations};
+use crate::state::{AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_devices(

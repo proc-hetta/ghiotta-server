@@ -17,8 +17,10 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use validator::Validate;
 
+use crate::config::AppConfig;
+use crate::db::PgPool;
 use crate::devices::{DeviceState, Devices};
-use crate::errors::{ApiError, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
+use crate::errors::{ApiError, ApiResult, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
 use crate::extractors::{AdminToken, TokenSession};
 use crate::matter::commissioning::{
     CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
@@ -30,7 +32,7 @@ use crate::matter::{ConnectionStatus, MatterClient};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::removal::forget_node;
 use crate::routes::COMMISSION_NAME_MAX_LEN;
-use crate::{ApiResult, AppConfig, AppState, PgPool};
+use crate::state::AppState;
 
 // After discovery the device still has to be paired and interviewed.
 const COMMISSION_MARGIN: Duration = Duration::from_secs(60);

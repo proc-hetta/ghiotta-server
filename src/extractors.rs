@@ -16,10 +16,11 @@ use http::StatusCode;
 use indexmap::indexmap;
 use uuid::Uuid;
 
-use crate::errors::{ApiError, problem_response};
+use crate::db::PgPool;
+use crate::errors::{ApiError, ApiResult, problem_response};
 use crate::models::authorized_device::{AuthorizedDevice, token_hash};
 use crate::schema::authorized_devices;
-use crate::{ApiResult, AppState, PgPool};
+use crate::state::AppState;
 
 #[derive(Deref, DerefMut, OperationIo)]
 #[aide(input)]

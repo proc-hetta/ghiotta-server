@@ -4,7 +4,7 @@
 
 use aide::axum::ApiRouter;
 
-use crate::AppState;
+use crate::state::AppState;
 
 mod authorized_devices;
 mod devices;

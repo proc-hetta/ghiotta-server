@@ -20,6 +20,8 @@ use crate::devices::{DeviceError, DeviceErrorKind};
 use crate::matter::error::MatterError;
 use crate::matter::protocol::ErrorCode;
 
+pub type ApiResult<T> = Result<T, ApiError>;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("API error: {0}")]

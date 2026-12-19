@@ -8,14 +8,15 @@ use diesel::dsl::count_star;
 use diesel::{QueryDsl, SelectableHelper};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 
-use crate::errors::{ApiError, BODY, BY_ID, REFUSED, TAKEN, problems};
+use crate::errors::{ApiError, ApiResult, BODY, BY_ID, REFUSED, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
     AuthorizedDevice, NewAuthorizedDevice, NewAuthorizedDeviceRow, PatchAuthorizedDevice,
 };
 use crate::responses::Created;
 use crate::schema::authorized_devices;
-use crate::{API_PREFIX, ApiResult, AppState, Revocations};
+use crate::server::API_PREFIX;
+use crate::state::{AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_authorized_devices(

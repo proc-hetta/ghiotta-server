@@ -11,12 +11,13 @@ use validator::Validate;
 
 use crate::devices::preset::Preset;
 use crate::devices::{DeviceErrorKind, DeviceId, Devices};
-use crate::errors::{BODY, BY_ID, TAKEN, problems};
+use crate::errors::{ApiResult, BODY, BY_ID, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::preset::{create_preset, delete_preset, load_preset, update_preset};
 use crate::responses::Created;
 use crate::routes::NAME_MAX_LEN;
-use crate::{API_PREFIX, ApiResult, AppState};
+use crate::server::API_PREFIX;
+use crate::state::AppState;
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_presets(
