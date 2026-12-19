@@ -9,6 +9,7 @@ use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::DatabaseError;
+use diesel_async::AsyncConnection;
 use http::StatusCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,17 +18,18 @@ use validator::Validate;
 
 use crate::devices::{DeviceState, Devices};
 use crate::errors::ApiError;
-use crate::extractors::{AdminToken, PgConnection, TokenSession};
+use crate::extractors::{AdminToken, TokenSession};
 use crate::matter::commissioning::{
     CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
     ParseOnboardingPayload, QrPayload, RemoveNode, SetThreadDataset, SetWifiCredentials,
 };
-use crate::matter::protocol::{MatterNode, NodeId, ServerInfo};
+use crate::matter::error::MatterError;
+use crate::matter::protocol::{ErrorCode, MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
 use crate::models::preset::delete_node_from_presets;
 use crate::models::smart_device::{SmartDevice, delete_node_names, save_names};
 use crate::routes::COMMISSION_NAME_MAX_LEN;
-use crate::{ApiResult, AppConfig, AppState};
+use crate::{ApiResult, AppConfig, AppState, PgPool};
 
 // After discovery the device still has to be paired and interviewed.
 const COMMISSION_MARGIN: Duration = Duration::from_secs(60);
@@ -153,11 +155,12 @@ pub struct CommissionedNode {
 }
 
 // Can take minutes: the device is looked for for up to
-// `matter_commission_timeout`.
+// `matter_commission_timeout`. The database connection is taken only
+// afterwards, so slow commissionings don't hold the pool.
 #[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> } })]
 pub async fn commission(
     _: TokenSession<AdminToken>,
-    mut db: PgConnection,
+    State(db_pool): State<PgPool>,
     State(matter): State<MatterClient>,
     State(devices): State<Devices>,
     State(config): State<AppConfig>,
@@ -237,7 +240,7 @@ pub async fn commission(
         // The node is commissioned by now, so a failure leaves it unnamed
         // rather than failing the request. The names can't be checked
         // earlier: they depend on the endpoints, known only now.
-        match save_names(&mut db, &names).await {
+        match save_new_names(&db_pool, &names).await {
             Ok(()) => {
                 devices.set_names(
                     names
@@ -246,7 +249,9 @@ pub async fn commission(
                 );
                 found = devices.devices_of(&node);
             }
-            Err(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => name_conflict = true,
+            Err(ApiError::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _))) => {
+                name_conflict = true;
+            }
             Err(e) => warn!("Couldn't name the devices of node {}: {e}", node.node_id),
         }
     }
@@ -261,26 +266,49 @@ pub async fn commission(
     ))
 }
 
+async fn save_new_names(db_pool: &PgPool, names: &[SmartDevice]) -> ApiResult<()> {
+    let mut db = db_pool.get().await?;
+    save_names(&mut db, names).await?;
+    Ok(())
+}
+
 // Decommissions the node (it leaves our fabric), forgets its names and
-// takes its devices out of the presets.
+// takes its devices out of the presets. A node matterjs-server doesn't know
+// is still cleaned up here, so a removal whose cleanup failed can be retried;
+// it is a 404 only if there was nothing to clean up either.
 #[api_route(DELETE "/nodes/{node_id}" with AppState)]
 pub async fn remove_node(
     node_id: u64,
     _: TokenSession<AdminToken>,
-    mut db: PgConnection,
+    State(db_pool): State<PgPool>,
     State(matter): State<MatterClient>,
     State(devices): State<Devices>,
-    State(config): State<AppConfig>,
 ) -> ApiResult<NoContent> {
     let node_id = NodeId(node_id);
-    matter
-        .call_with_timeout(&RemoveNode { node_id }, config.matter_commission_timeout)
-        .await?;
+    let unknown = match matter.call(&RemoveNode { node_id }).await {
+        Ok(_) => None,
+        Err(
+            e @ MatterError::Server {
+                code: ErrorCode::NodeNotExists,
+                ..
+            },
+        ) => Some(e),
+        Err(e) => return Err(e.into()),
+    };
     let _lock = devices.lock_presets().await;
-    delete_node_names(&mut db, node_id).await?;
-    delete_node_from_presets(&mut db, node_id).await?;
+    let mut db = db_pool.get().await?;
+    let deleted = db
+        .transaction(async |db| {
+            let names = delete_node_names(db, node_id).await?;
+            let entries = delete_node_from_presets(db, node_id).await?;
+            Ok::<_, diesel::result::Error>(names + entries)
+        })
+        .await?;
     devices.forget_node(node_id);
-    Ok(NoContent)
+    match unknown {
+        Some(e) if deleted == 0 => Err(e.into()),
+        _ => Ok(NoContent),
+    }
 }
 
 pub fn router() -> ApiRouter<AppState> {

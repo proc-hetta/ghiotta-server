@@ -70,12 +70,12 @@ pub async fn save_names(db: &mut AsyncPgConnection, names: &[SmartDevice]) -> Qu
         .map(drop)
 }
 
+// Returns how many names were deleted.
 /// # Errors
 ///
 /// Returns an error if the query fails.
-pub async fn delete_node_names(db: &mut AsyncPgConnection, node_id: NodeId) -> QueryResult<()> {
+pub async fn delete_node_names(db: &mut AsyncPgConnection, node_id: NodeId) -> QueryResult<usize> {
     diesel::delete(smart_devices::table.filter(smart_devices::node_id.eq(node_id_column(node_id))))
         .execute(db)
         .await
-        .map(drop)
 }

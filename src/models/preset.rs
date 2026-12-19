@@ -187,19 +187,19 @@ pub async fn delete_preset(db: &mut AsyncPgConnection, id: i32) -> QueryResult<(
     }
 }
 
+// Returns how many preset entries were deleted.
 /// # Errors
 ///
 /// Returns an error if the query fails.
 pub async fn delete_node_from_presets(
     db: &mut AsyncPgConnection,
     node_id: NodeId,
-) -> QueryResult<()> {
+) -> QueryResult<usize> {
     diesel::delete(
         preset_devices::table.filter(preset_devices::node_id.eq(node_id_column(node_id))),
     )
     .execute(db)
     .await
-    .map(drop)
 }
 
 async fn insert_devices(
