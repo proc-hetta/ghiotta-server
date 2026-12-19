@@ -16,8 +16,8 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use futures::FutureExt;
 use tracing::info;
 
-use crate::devices::DeviceId;
 use crate::matter::protocol::{EndpointId, NodeId};
+use crate::models::device::DeviceId;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 pub type PgPool = Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;

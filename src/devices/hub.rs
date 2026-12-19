@@ -10,12 +10,13 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
-use crate::devices::preset::Preset;
-use crate::devices::project;
-use crate::devices::{DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind};
+use crate::devices::projection;
 use crate::matter::MatterClient;
 use crate::matter::cache::NodeUpdateKind;
 use crate::matter::protocol::{MatterEvent, NodeId};
+use crate::models::device::{DeviceId, DeviceState};
+use crate::models::device_event::{DeviceSnapshot, DeviceUpdate, DeviceUpdateKind};
+use crate::models::preset::Preset;
 
 // Changes are collected for this long and published together, so a burst of
 // attribute reports (one command often changes several attributes) becomes
@@ -189,12 +190,12 @@ impl Hub {
             Dirty::All => matter
                 .nodes()
                 .values()
-                .flat_map(|node| project::devices(node, connected))
+                .flat_map(|node| projection::devices(node, connected))
                 .collect(),
             Dirty::Nodes(nodes) => nodes
                 .iter()
                 .filter_map(|&node_id| matter.node(node_id))
-                .flat_map(|node| project::devices(&node, connected))
+                .flat_map(|node| projection::devices(&node, connected))
                 .collect(),
         };
 

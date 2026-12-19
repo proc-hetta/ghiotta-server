@@ -20,7 +20,7 @@ use validator::Validate;
 use crate::config::AppConfig;
 use crate::db::PgPool;
 use crate::db::device_names::{DeviceNameRow, save_names};
-use crate::devices::{DeviceState, Devices};
+use crate::devices::Devices;
 use crate::errors::{ApiError, ApiResult, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
 use crate::extractors::{AdminToken, TokenSession};
 use crate::matter::commissioning::{
@@ -30,6 +30,7 @@ use crate::matter::commissioning::{
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{ErrorCode, MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
+use crate::models::device::DeviceState;
 use crate::removal::forget_node;
 use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::state::AppState;

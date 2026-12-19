@@ -2,7 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
-use crate::devices::{Action, Color, DeviceId, DeviceKind, DeviceState, FanMode, ThermostatMode};
+use crate::models::action::Action;
+use crate::models::device::{Color, DeviceId, DeviceKind, DeviceState, FanMode, ThermostatMode};
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Preset {

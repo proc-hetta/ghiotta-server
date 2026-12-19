@@ -1,14 +1,12 @@
 use std::time::Duration;
 
-use crate::devices::project::{
-    COOL_LIMITS, HEAT_LIMITS, attribute, fan_modes, has, level_range, log_malformed,
-    setpoint_range, thermostat_modes,
+use crate::devices::attributes::{
+    COOL_LIMITS, HEAT_LIMITS, attribute, fan_modes, level_range, setpoint_range, thermostat_modes,
 };
+use crate::devices::capabilities::supports;
+use crate::devices::error::DeviceError;
 use crate::devices::units::{
     celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level, to_254,
-};
-use crate::devices::{
-    Action, ActionKind, DeviceError, FanMode, IdentifyEffect, PowerOnBehavior, ThermostatMode,
 };
 use crate::matter::MatterClient;
 use crate::matter::clusters::color_control::{
@@ -16,7 +14,7 @@ use crate::matter::clusters::color_control::{
 };
 use crate::matter::clusters::fan_control::{self, FanModeEnum};
 use crate::matter::clusters::identify::{
-    self, EffectIdentifierEnum, EffectVariantEnum, Identify, TriggerEffect,
+    EffectIdentifierEnum, EffectVariantEnum, Identify, TriggerEffect,
 };
 use crate::matter::clusters::level_control::{self, MoveToLevel, MoveToLevelWithOnOff};
 use crate::matter::clusters::on_off::{
@@ -24,12 +22,12 @@ use crate::matter::clusters::on_off::{
 };
 use crate::matter::clusters::thermostat::{self, SystemModeEnum};
 use crate::matter::clusters::window_covering::{
-    self, DownOrClose, GoToLiftPercentage, GoToTiltPercentage, StopMotion, UpOrOpen,
+    DownOrClose, GoToLiftPercentage, GoToTiltPercentage, StopMotion, UpOrOpen,
 };
-use crate::matter::clusters::{
-    ACCEPTED_COMMAND_LIST_ID, ClusterAttribute, ClusterCommand, WritableAttribute,
-};
-use crate::matter::protocol::{AttributePath, EndpointId, MatterNode};
+use crate::matter::clusters::{ClusterAttribute, ClusterCommand, WritableAttribute};
+use crate::matter::protocol::{EndpointId, MatterNode};
+use crate::models::action::{Action, ActionKind, IdentifyEffect};
+use crate::models::device::{FanMode, PowerOnBehavior, ThermostatMode};
 
 // Colour changes made while the light is off apply when it turns on again.
 const COLOR_OPTIONS: color_control::OptionsBitmap = color_control::OptionsBitmap::EXECUTE_IF_OFF;
@@ -37,79 +35,6 @@ const COLOR_OPTIONS: color_control::OptionsBitmap = color_control::OptionsBitmap
 const COLOR_TRANSITION: Duration = Duration::ZERO;
 // `OnWithTimedOff` counts tenths of a second up to 0xFFFE.
 const MAX_ON_SECONDS: u16 = 6553;
-
-// Whether the endpoint accepts the action's command, by its
-// `AcceptedCommandList`. Without the list, by the attributes that come with
-// the command's cluster feature, like the optional state fields.
-pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: ActionKind) -> bool {
-    use window_covering::OperationalStatus as Cover;
-
-    match action {
-        ActionKind::On => accepts::<On, on_off::OnOff>(node, endpoint_id),
-        ActionKind::Off => accepts::<Off, on_off::OnOff>(node, endpoint_id),
-        ActionKind::Toggle => accepts::<Toggle, on_off::OnOff>(node, endpoint_id),
-        ActionKind::OnFor => accepts::<OnWithTimedOff, on_off::OnTime>(node, endpoint_id),
-        ActionKind::SetBrightness => {
-            accepts::<MoveToLevelWithOnOff, level_control::CurrentLevel>(node, endpoint_id)
-        }
-        ActionKind::SetBrightnessOnly => {
-            accepts::<MoveToLevel, level_control::CurrentLevel>(node, endpoint_id)
-        }
-        ActionKind::SetColorTemperature => accepts::<
-            MoveToColorTemperature,
-            color_control::ColorTemperatureMireds,
-        >(node, endpoint_id),
-        ActionKind::SetColorHs => {
-            accepts::<MoveToHueAndSaturation, color_control::CurrentHue>(node, endpoint_id)
-        }
-        ActionKind::SetColorXy => {
-            accepts::<MoveToColor, color_control::CurrentX>(node, endpoint_id)
-        }
-        ActionKind::Identify => accepts::<Identify, identify::IdentifyTime>(node, endpoint_id),
-        // Optional, with no attribute of its own: only if listed.
-        ActionKind::TriggerEffect => listed::<TriggerEffect>(node, endpoint_id).unwrap_or(false),
-        ActionKind::Open => accepts::<UpOrOpen, Cover>(node, endpoint_id),
-        ActionKind::Close => accepts::<DownOrClose, Cover>(node, endpoint_id),
-        ActionKind::Stop => accepts::<StopMotion, Cover>(node, endpoint_id),
-        ActionKind::SetPosition => accepts::<
-            GoToLiftPercentage,
-            window_covering::CurrentPositionLiftPercent100ths,
-        >(node, endpoint_id),
-        ActionKind::SetTilt => accepts::<
-            GoToTiltPercentage,
-            window_covering::CurrentPositionTiltPercent100ths,
-        >(node, endpoint_id),
-        // Attributes, written: no command list to check.
-        ActionKind::SetPowerOnBehavior => has::<on_off::StartUpOnOff>(node, endpoint_id),
-        ActionKind::SetMode => has::<thermostat::SystemMode>(node, endpoint_id),
-        ActionKind::SetHeatingSetpoint => {
-            has::<thermostat::OccupiedHeatingSetpoint>(node, endpoint_id)
-        }
-        ActionKind::SetCoolingSetpoint => {
-            has::<thermostat::OccupiedCoolingSetpoint>(node, endpoint_id)
-        }
-        ActionKind::SetFanMode => has::<fan_control::FanMode>(node, endpoint_id),
-    }
-}
-
-// Whether the endpoint accepts `C`, or, without a usable command list,
-// reports `A`.
-fn accepts<C: ClusterCommand, A: ClusterAttribute>(
-    node: &MatterNode,
-    endpoint_id: EndpointId,
-) -> bool {
-    listed::<C>(node, endpoint_id).unwrap_or_else(|| has::<A>(node, endpoint_id))
-}
-
-// Whether the endpoint's `AcceptedCommandList` has `C`; `None` without a
-// usable list (a malformed one is logged).
-fn listed<C: ClusterCommand>(node: &MatterNode, endpoint_id: EndpointId) -> Option<bool> {
-    let path = AttributePath::new(endpoint_id, C::CLUSTER_ID, ACCEPTED_COMMAND_LIST_ID);
-    node.accepts::<C>(endpoint_id)
-        .inspect_err(|e| log_malformed(node, path, e))
-        .ok()
-        .flatten()
-}
 
 // Turns an action into the Matter command for the endpoint and sends it.
 // Actions the device doesn't support are refused, the same way `actions` in

@@ -24,9 +24,12 @@ use tracing::error;
 use validator::Validate;
 
 use crate::db::device_names::{DeviceNameRow, save_names};
-use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, Devices};
+use crate::devices::Devices;
 use crate::errors::{ApiResult, BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
+use crate::models::action::Action;
+use crate::models::device::{DeviceId, DeviceState};
+use crate::models::device_event::{DeviceSnapshot, DeviceUpdate};
 use crate::routes::NAME_MAX_LEN;
 use crate::state::{AppState, Revocations};
 

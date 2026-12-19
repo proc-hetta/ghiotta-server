@@ -16,7 +16,7 @@ use problem_details::ProblemDetails;
 use schemars::JsonSchema;
 use tracing::{error, warn};
 
-use crate::devices::{DeviceError, DeviceErrorKind};
+use crate::devices::error::{DeviceError, DeviceErrorKind};
 use crate::matter::error::MatterError;
 use crate::matter::protocol::ErrorCode;
 

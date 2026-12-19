@@ -12,9 +12,9 @@ use diesel_json::Json;
 
 use crate::db::schema::{preset_devices, presets};
 use crate::db::{device_columns, device_id, node_id_column};
-use crate::devices::DeviceId;
-use crate::devices::preset::{Preset, PresetEntry, PresetState};
 use crate::matter::protocol::NodeId;
+use crate::models::device::DeviceId;
+use crate::models::preset::{Preset, PresetEntry, PresetState};
 
 #[derive(Clone, Debug, Selectable, Queryable, Identifiable)]
 #[diesel(check_for_backend(Pg), table_name = presets)]

@@ -10,8 +10,8 @@ use diesel_async::{AsyncPgConnection, RunQueryDsl};
 
 use crate::db::schema::smart_devices;
 use crate::db::{device_columns, device_id, node_id_column};
-use crate::devices::DeviceId;
 use crate::matter::protocol::NodeId;
+use crate::models::device::DeviceId;
 
 #[derive(Clone, Debug, Selectable, Queryable, Insertable)]
 #[diesel(check_for_backend(Pg), table_name = smart_devices)]
