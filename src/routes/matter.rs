@@ -19,6 +19,7 @@ use validator::Validate;
 
 use crate::config::AppConfig;
 use crate::db::PgPool;
+use crate::db::device_names::{DeviceNameRow, save_names};
 use crate::devices::{DeviceState, Devices};
 use crate::errors::{ApiError, ApiResult, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
 use crate::extractors::{AdminToken, TokenSession};
@@ -29,7 +30,6 @@ use crate::matter::commissioning::{
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{ErrorCode, MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
-use crate::models::smart_device::{SmartDevice, save_names};
 use crate::removal::forget_node;
 use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::state::AppState;
@@ -232,12 +232,12 @@ pub async fn commission(
     let mut name_conflict = false;
     let mut found = devices.devices_of(&node);
     if let Some(name) = request.name {
-        let names: Vec<SmartDevice> = if let [device] = found.as_slice() {
-            vec![SmartDevice::new(device.id, name)]
+        let names: Vec<DeviceNameRow> = if let [device] = found.as_slice() {
+            vec![DeviceNameRow::new(device.id, name)]
         } else {
             (1..)
                 .zip(&found)
-                .map(|(i, device)| SmartDevice::new(device.id, format!("{name} {i}")))
+                .map(|(i, device)| DeviceNameRow::new(device.id, format!("{name} {i}")))
                 .collect()
         };
         // The node is commissioned by now, so a failure leaves it unnamed
@@ -283,7 +283,7 @@ fn document_commission(op: TransformOperation<'_>) -> TransformOperation<'_> {
     op
 }
 
-async fn save_new_names(db_pool: &PgPool, names: &[SmartDevice]) -> ApiResult<()> {
+async fn save_new_names(db_pool: &PgPool, names: &[DeviceNameRow]) -> ApiResult<()> {
     let mut db = db_pool.get().await?;
     save_names(&mut db, names).await?;
     Ok(())

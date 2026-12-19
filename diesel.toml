@@ -2,7 +2,7 @@
 # see https://diesel.rs/guides/configuring-diesel-cli
 
 [print_schema]
-file = "src/schema.rs"
+file = "src/db/schema.rs"
 include_views = true
 generate_rust_enum_definitions = false
 experimental_infer_nullable_for_views = true

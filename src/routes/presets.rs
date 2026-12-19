@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use validator::Validate;
 
+use crate::db::presets::{create_preset, delete_preset, load_preset, update_preset};
 use crate::devices::preset::Preset;
 use crate::devices::{DeviceErrorKind, DeviceId, Devices};
 use crate::errors::{ApiResult, BODY, BY_ID, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
-use crate::models::preset::{create_preset, delete_preset, load_preset, update_preset};
 use crate::responses::Created;
 use crate::routes::NAME_MAX_LEN;
 use crate::server::API_PREFIX;

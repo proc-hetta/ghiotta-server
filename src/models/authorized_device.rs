@@ -1,14 +1,12 @@
 use diesel::deserialize::Queryable;
 use diesel::pg::Pg;
-use diesel::prelude::Insertable;
 use diesel::{AsChangeset, Selectable};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::schema::authorized_devices;
+use crate::db::schema::authorized_devices;
 
 #[derive(Clone, Debug, Serialize, Selectable, Queryable, JsonSchema)]
 #[diesel(check_for_backend(Pg))]
@@ -26,32 +24,6 @@ pub struct NewAuthorizedDevice {
     pub name: String,
     pub admin: bool,
     pub token: Uuid,
-}
-
-#[derive(Clone, Debug, Insertable)]
-#[diesel(check_for_backend(Pg), table_name=authorized_devices)]
-pub struct NewAuthorizedDeviceRow {
-    pub name: String,
-    pub admin: bool,
-    pub token_hash: Vec<u8>,
-}
-
-impl From<NewAuthorizedDevice> for NewAuthorizedDeviceRow {
-    fn from(device: NewAuthorizedDevice) -> Self {
-        Self {
-            name: device.name,
-            admin: device.admin,
-            token_hash: token_hash(device.token),
-        }
-    }
-}
-
-// What the table stores instead of a token: the SHA-256 of the UUID's 16
-// bytes, as the migration computed it for existing tokens. Tokens are random,
-// so a fast unsalted hash is enough and keeps them indexed.
-#[must_use]
-pub fn token_hash(token: Uuid) -> Vec<u8> {
-    Sha256::digest(token.as_bytes()).to_vec()
 }
 
 #[derive(Clone, Debug, Deserialize, AsChangeset, Validate, JsonSchema)]

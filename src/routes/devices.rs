@@ -23,10 +23,10 @@ use tokio_util::sync::CancellationToken;
 use tracing::error;
 use validator::Validate;
 
+use crate::db::device_names::{DeviceNameRow, save_names};
 use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, Devices};
 use crate::errors::{ApiResult, BODY, BY_ID, HUB_STOPPED, MATTER, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
-use crate::models::smart_device::{SmartDevice, save_names};
 use crate::routes::NAME_MAX_LEN;
 use crate::state::{AppState, Revocations};
 
@@ -75,7 +75,7 @@ pub async fn rename(
     Valid(Json(DeviceName { name })): Valid<Json<DeviceName>>,
 ) -> ApiResult<Json<DeviceState>> {
     devices.get(id)?;
-    save_names(&mut db, &[SmartDevice::new(id, name.clone())]).await?;
+    save_names(&mut db, &[DeviceNameRow::new(id, name.clone())]).await?;
     devices.set_names([(id, name)]);
     Ok(Json(devices.get(id)?))
 }

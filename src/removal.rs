@@ -4,13 +4,13 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::db::PgPool;
+use crate::db::device_names::delete_node_names;
+use crate::db::presets::delete_node_from_presets;
 use crate::devices::Devices;
 use crate::errors::ApiResult;
 use crate::matter::MatterClient;
 use crate::matter::cache::NodeUpdateKind;
 use crate::matter::protocol::{MatterEvent, NodeId};
-use crate::models::preset::delete_node_from_presets;
-use crate::models::smart_device::delete_node_names;
 use crate::server::API_PREFIX;
 
 // Forgets a removed node: its names and its devices in the presets, deleting

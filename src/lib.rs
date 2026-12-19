@@ -8,7 +8,6 @@ pub mod models;
 mod removal;
 pub mod responses;
 mod routes;
-pub mod schema;
 pub mod server;
 pub mod shutdown;
 pub mod state;

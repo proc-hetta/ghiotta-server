@@ -10,11 +10,11 @@ use diesel::{
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use diesel_json::Json;
 
+use crate::db::schema::{preset_devices, presets};
+use crate::db::{device_columns, device_id, node_id_column};
 use crate::devices::DeviceId;
 use crate::devices::preset::{Preset, PresetEntry, PresetState};
 use crate::matter::protocol::NodeId;
-use crate::models::{device_columns, device_id, node_id_column};
-use crate::schema::{preset_devices, presets};
 
 #[derive(Clone, Debug, Selectable, Queryable, Identifiable)]
 #[diesel(check_for_backend(Pg), table_name = presets)]
@@ -46,7 +46,7 @@ impl PresetRow {
 
 #[derive(Clone, Debug, Insertable)]
 #[diesel(check_for_backend(Pg), table_name = presets)]
-pub struct NewPreset<'a> {
+pub struct NewPresetRow<'a> {
     pub name: &'a str,
 }
 
@@ -130,7 +130,7 @@ pub async fn create_preset(
 ) -> QueryResult<i32> {
     db.transaction(async |db| {
         let id = diesel::insert_into(presets::table)
-            .values(NewPreset { name })
+            .values(NewPresetRow { name })
             .returning(presets::id)
             .get_result(db)
             .await?;

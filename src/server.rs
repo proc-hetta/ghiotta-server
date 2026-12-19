@@ -22,13 +22,13 @@ use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::{Level, error};
 
 use crate::config::AppConfig;
+use crate::db::device_names::load_names;
+use crate::db::presets::load_presets;
 use crate::db::{make_db_pool, migrate};
 use crate::devices::Devices;
 use crate::errors::{ApiError, problem_for_plain_errors};
 use crate::extractors::BEARER_AUTH;
 use crate::matter::MatterClient;
-use crate::models::preset::load_presets;
-use crate::models::smart_device::load_names;
 use crate::removal::forget_removed_nodes;
 use crate::routes;
 use crate::state::{AppState, Revocations};

@@ -9,17 +9,16 @@ use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use derive_more::{Deref, DerefMut};
-use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
+use diesel_async::AsyncPgConnection;
 use diesel_async::pooled_connection::deadpool::Object;
-use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use http::StatusCode;
 use indexmap::indexmap;
 use uuid::Uuid;
 
 use crate::db::PgPool;
+use crate::db::authorized_devices::find_enabled_by_token;
 use crate::errors::{ApiError, ApiResult, problem_response};
-use crate::models::authorized_device::{AuthorizedDevice, token_hash};
-use crate::schema::authorized_devices;
+use crate::models::authorized_device::AuthorizedDevice;
 use crate::state::AppState;
 
 #[derive(Deref, DerefMut, OperationIo)]
@@ -142,14 +141,8 @@ impl FromToken<AppState> for AuthorizedDeviceToken {
         let token =
             Uuid::parse_str(token).map_err(|_| ApiError::Status(StatusCode::UNAUTHORIZED))?;
         let mut db = PgConnection::from_request_parts(parts, state).await?;
-        let authorized_device = authorized_devices::table
-            .filter(authorized_devices::token_hash.eq(token_hash(token)))
-            // A disabled device is treated like an unknown token.
-            .filter(authorized_devices::enabled)
-            .select(AuthorizedDevice::as_select())
-            .get_result(&mut db)
-            .await
-            .optional()?
+        let authorized_device = find_enabled_by_token(&mut db, token)
+            .await?
             .ok_or_else(|| ApiError::Status(StatusCode::UNAUTHORIZED))?;
         Ok(Self {
             authorized_device,

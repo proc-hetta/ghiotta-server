@@ -4,17 +4,17 @@ use axum::extract::State;
 use axum::response::NoContent;
 use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
-use diesel::dsl::count_star;
-use diesel::{QueryDsl, SelectableHelper};
-use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 
-use crate::errors::{ApiError, ApiResult, BODY, BY_ID, REFUSED, TAKEN, problems};
+use crate::db::authorized_devices::{
+    create_authorized_device, delete_authorized_device, load_authorized_device,
+    load_authorized_devices, update_authorized_device,
+};
+use crate::errors::{ApiResult, BODY, BY_ID, REFUSED, TAKEN, problems};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
-    AuthorizedDevice, NewAuthorizedDevice, NewAuthorizedDeviceRow, PatchAuthorizedDevice,
+    AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice,
 };
 use crate::responses::Created;
-use crate::schema::authorized_devices;
 use crate::server::API_PREFIX;
 use crate::state::{AppState, Revocations};
 
@@ -23,11 +23,7 @@ pub async fn list(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<Vec<AuthorizedDevice>>> {
-    let authorized_devices = authorized_devices::table
-        .select(AuthorizedDevice::as_select())
-        .load(&mut db)
-        .await?;
-    Ok(Json(authorized_devices))
+    Ok(Json(load_authorized_devices(&mut db).await?))
 }
 
 #[api_route(POST "/" with AppState { transform: |op| problems(op, &[BODY, TAKEN]) })]
@@ -36,11 +32,7 @@ pub async fn create(
     mut db: PgConnection,
     Valid(Json(authorized_device)): Valid<Json<NewAuthorizedDevice>>,
 ) -> ApiResult<Created<Json<AuthorizedDevice>>> {
-    let authorized_device = diesel::insert_into(authorized_devices::table)
-        .values(NewAuthorizedDeviceRow::from(authorized_device))
-        .returning(AuthorizedDevice::as_select())
-        .get_result(&mut db)
-        .await?;
+    let authorized_device = create_authorized_device(&mut db, authorized_device).await?;
     let location = format!("{API_PREFIX}/authorized-devices/{}", authorized_device.id);
     Ok(Created::new(location).body(Json(authorized_device)))
 }
@@ -51,12 +43,7 @@ pub async fn get(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    let authorized_device = authorized_devices::table
-        .find(id)
-        .select(AuthorizedDevice::as_select())
-        .get_result(&mut db)
-        .await?;
-    Ok(Json(authorized_device))
+    Ok(Json(load_authorized_device(&mut db, id).await?))
 }
 
 // 422 if no enabled admin would be left.
@@ -68,28 +55,7 @@ pub async fn update(
     mut db: PgConnection,
     Valid(Json(change)): Valid<Json<PatchAuthorizedDevice>>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    let db: &mut AsyncPgConnection = &mut db;
-    // Diesel refuses an update without changes.
-    if change.is_empty() {
-        let authorized_device = authorized_devices::table
-            .find(id)
-            .select(AuthorizedDevice::as_select())
-            .get_result(db)
-            .await?;
-        return Ok(Json(authorized_device));
-    }
-    let authorized_device = db
-        .transaction(async |db| {
-            lock_admins(db).await?;
-            let authorized_device = diesel::update(authorized_devices::table.find(id))
-                .set(&change)
-                .returning(AuthorizedDevice::as_select())
-                .get_result(db)
-                .await?;
-            ensure_an_admin_remains(db).await?;
-            Ok::<_, ApiError>(authorized_device)
-        })
-        .await?;
+    let authorized_device = update_authorized_device(&mut db, id, &change).await?;
     if !authorized_device.enabled {
         revocations.revoke(id);
     }
@@ -104,18 +70,7 @@ pub async fn delete(
     State(revocations): State<Revocations>,
     mut db: PgConnection,
 ) -> ApiResult<NoContent> {
-    let db: &mut AsyncPgConnection = &mut db;
-    db.transaction(async |db| {
-        lock_admins(db).await?;
-        let deleted = diesel::delete(authorized_devices::table.find(id))
-            .execute(db)
-            .await?;
-        if deleted == 0 {
-            return Err(ApiError::Diesel(diesel::result::Error::NotFound));
-        }
-        ensure_an_admin_remains(db).await
-    })
-    .await?;
+    delete_authorized_device(&mut db, id).await?;
     revocations.revoke(id);
     Ok(NoContent)
 }
@@ -125,35 +80,6 @@ pub async fn get_self(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
     Ok(Json(token.authorized_device))
-}
-
-// Locks the enabled admins until the transaction ends, so concurrent changes
-// can't each leave one admin and together leave none.
-async fn lock_admins(db: &mut AsyncPgConnection) -> ApiResult<()> {
-    authorized_devices::table
-        .filter(authorized_devices::admin)
-        .filter(authorized_devices::enabled)
-        .select(authorized_devices::id)
-        .for_update()
-        .load::<i32>(db)
-        .await?;
-    Ok(())
-}
-
-// Without an enabled admin, nobody could manage the devices any more.
-async fn ensure_an_admin_remains(db: &mut AsyncPgConnection) -> ApiResult<()> {
-    let admins: i64 = authorized_devices::table
-        .filter(authorized_devices::admin)
-        .filter(authorized_devices::enabled)
-        .select(count_star())
-        .get_result(db)
-        .await?;
-    if admins == 0 {
-        return Err(ApiError::InvalidRequest(String::from(
-            "at least one enabled admin must remain",
-        )));
-    }
-    Ok(())
 }
 
 pub fn router() -> ApiRouter<AppState> {
