@@ -15,7 +15,7 @@ axum-valid = { version = "0.25", features = ["aide"] }
 bitflags = "2.13.2"
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }
 derive_more = { version = "2.1", features = ["deref", "deref_mut", "display"] }
-diesel = { version = "2.4.1", features = ["serde_json", "uuid"] }
+diesel = { version = "2.4.1", features = ["serde_json"] }
 diesel-async = { version = "0.10.1", features = ["deadpool", "migrations", "pool", "postgres", "tokio-postgres", "tokio"] }
 diesel_json = "0.3.0"
 diesel_migrations = { version = "2.4.0", features = ["postgres"] }

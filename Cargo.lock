@@ -644,7 +644,6 @@ dependencies = [
  "jiff 1.1.0",
  "serde_json",
  "sqlstate",
- "uuid",
 ]
 
 [[package]]
