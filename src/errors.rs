@@ -1,6 +1,7 @@
 use aide::OperationOutput;
 use axum::body::to_bytes;
 use axum::response::{IntoResponse, Response};
+use deadpool::managed::TimeoutType;
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
@@ -42,7 +43,8 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT
             }
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
-            Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Diesel(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::PoolError(e) => pool_error_status(e),
             Self::Device(
                 DeviceError::Unsupported(_)
                 | DeviceError::InvalidValue(_)
@@ -158,6 +160,20 @@ fn is_database_failure(e: &diesel::result::Error) -> bool {
         E::BrokenTransactionManager => true,
         E::RollbackErrorOnCommit { commit_error, .. } => is_database_failure(commit_error),
         _ => false,
+    }
+}
+
+// Like `is_database_failure`: a database that can't be reached is a 502. All
+// connections in use means we are busy, a 503; the rest is our setup's fault.
+fn pool_error_status(e: &PoolError) -> StatusCode {
+    match e {
+        PoolError::Timeout(TimeoutType::Wait) => StatusCode::SERVICE_UNAVAILABLE,
+        PoolError::Timeout(TimeoutType::Create | TimeoutType::Recycle) | PoolError::Backend(_) => {
+            StatusCode::BAD_GATEWAY
+        }
+        PoolError::Closed | PoolError::NoRuntimeSpecified | PoolError::PostCreateHook(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     }
 }
 
