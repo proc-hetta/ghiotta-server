@@ -115,9 +115,11 @@ impl ApiError {
             return None;
         }
         match self {
-            Self::Api(_) | Self::Diesel(NotFound) | Self::PoolError(_) => None,
             // Postgres's message names internal constraints.
-            Self::Diesel(_) => Some(String::from("already in use by another entry")),
+            Self::Diesel(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => {
+                Some(String::from("already in use by another entry"))
+            }
+            Self::Api(_) | Self::Diesel(_) | Self::PoolError(_) => None,
             Self::Matter(e) => Some(e.to_string()),
             Self::Device(e) => Some(e.to_string()),
             Self::InvalidRequest(message) => Some(message.clone()),
