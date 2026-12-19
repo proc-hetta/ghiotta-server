@@ -5,8 +5,9 @@ use deadpool::managed::TimeoutType;
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::{DatabaseError, NotFound};
 use diesel_async::pooled_connection::deadpool::PoolError;
+use http::HeaderValue;
 use http::StatusCode;
-use http::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use http::header::{CONTENT_LENGTH, CONTENT_TYPE, WWW_AUTHENTICATE};
 use problem_details::ProblemDetails;
 use tracing::{error, warn};
 
@@ -61,10 +62,17 @@ impl IntoResponse for ApiError {
             error!("{self}");
         }
         let problem = ProblemDetails::from_status_code(status);
-        match self.detail(status) {
+        let mut response = match self.detail(status) {
             Some(detail) => problem.with_detail(detail).into_response(),
             None => problem.into_response(),
+        };
+        // Required on a 401: says which scheme to authenticate with.
+        if status == StatusCode::UNAUTHORIZED {
+            response
+                .headers_mut()
+                .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         }
+        response
     }
 }
 
