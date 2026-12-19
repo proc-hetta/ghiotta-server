@@ -30,53 +30,6 @@ impl<C: ClusterCommand> WsCommand for DeviceCommand<'_, C> {
     type Response = C::Response;
 }
 
-// Several commands for one node, sent in a single InvokeRequest. The node
-// accepts at most its MaxPathsPerInvoke (1 if it doesn't report it).
-#[derive(Debug, Serialize)]
-pub struct BatchedDeviceCommands {
-    pub node_id: NodeId,
-    pub commands: Vec<BatchedCommand>,
-}
-
-impl WsCommand for BatchedDeviceCommands {
-    const NAME: &'static str = "batched_device_commands";
-    type Response = Vec<CommandStatus>;
-}
-
-// A `Vec` can't hold different command types, so each payload is serialized
-// up front.
-#[derive(Clone, Debug, Serialize)]
-pub struct BatchedCommand {
-    pub endpoint_id: EndpointId,
-    pub cluster_id: u32,
-    pub command_name: &'static str,
-    pub payload: Value,
-}
-
-impl BatchedCommand {
-    /// # Errors
-    ///
-    /// Returns an error if `command` can't be serialized.
-    pub fn new<C: ClusterCommand>(
-        endpoint_id: EndpointId,
-        command: &C,
-    ) -> Result<Self, serde_json::Error> {
-        Ok(Self {
-            endpoint_id,
-            cluster_id: C::CLUSTER_ID,
-            command_name: C::NAME,
-            payload: serde_json::to_value(command)?,
-        })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct CommandStatus {
-    pub status: Status,
-    #[serde(default)]
-    pub cluster_status: Option<u8>,
-}
-
 // The bound replaces serde's default `A: Serialize`: `A` is only a marker type.
 #[derive(Serialize)]
 #[serde(bound(serialize = ""))]

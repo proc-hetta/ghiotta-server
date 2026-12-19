@@ -19,9 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::matter::cache::{NodeCache, NodeSnapshot, NodeUpdate};
 use crate::matter::clusters::{ClusterCommand, WritableAttribute};
-use crate::matter::commands::{
-    BatchedCommand, BatchedDeviceCommands, CommandStatus, DeviceCommand, WriteAttribute,
-};
+use crate::matter::commands::{DeviceCommand, WriteAttribute};
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{
     EndpointId, MatterEvent, MatterNode, NodeId, Request, ServerInfo, Status, WsCommand,
@@ -152,20 +150,6 @@ impl MatterClient {
         command: &C,
     ) -> Result<C::Response, MatterError> {
         self.call(&DeviceCommand::new(node_id, endpoint_id, command))
-            .await
-    }
-
-    // One status per command, in order; the caller decides what a partial
-    // failure means.
-    /// # Errors
-    ///
-    /// Same as [`MatterClient::call`].
-    pub async fn invoke_batch(
-        &self,
-        node_id: NodeId,
-        commands: Vec<BatchedCommand>,
-    ) -> Result<Vec<CommandStatus>, MatterError> {
-        self.call(&BatchedDeviceCommands { node_id, commands })
             .await
     }
 
