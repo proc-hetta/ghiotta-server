@@ -13,8 +13,9 @@ axum-typed-routing = { version = "0.4.7", features = ["aide"] }
 axum-valid = { version = "0.25", features = ["aide"] }
 bitflags = "2.13.2"
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }
-diesel = { version = "2.4.1", features = ["uuid"] }
+diesel = { version = "2.4.1", features = ["serde_json", "uuid"] }
 diesel-async = { version = "0.10.1", features = ["deadpool", "migrations", "pool", "postgres", "tokio-postgres", "tokio"] }
+diesel_json = "0.3.0"
 diesel_migrations = { version = "2.4.0", features = ["postgres"] }
 envy = "0.4.2"
 futures = "0.3.34"
