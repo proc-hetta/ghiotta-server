@@ -9,7 +9,6 @@ use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error::DatabaseError;
-use diesel_async::AsyncConnection;
 use http::StatusCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,8 +25,8 @@ use crate::matter::commissioning::{
 use crate::matter::error::MatterError;
 use crate::matter::protocol::{ErrorCode, MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
-use crate::models::preset::delete_node_from_presets;
-use crate::models::smart_device::{SmartDevice, delete_node_names, save_names};
+use crate::models::smart_device::{SmartDevice, save_names};
+use crate::removal::forget_node;
 use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::{ApiResult, AppConfig, AppState, PgPool};
 
@@ -296,16 +295,9 @@ pub async fn remove_node(
         ) => Some(e),
         Err(e) => return Err(e.into()),
     };
-    let _lock = devices.lock_presets().await;
-    let mut db = db_pool.get().await?;
-    let deleted = db
-        .transaction(async |db| {
-            let names = delete_node_names(db, node_id).await?;
-            let entries = delete_node_from_presets(db, node_id).await?;
-            Ok::<_, diesel::result::Error>(names + entries)
-        })
-        .await?;
-    devices.forget_node(node_id);
+    // matterjs-server's `node_removed` has the node forgotten too; whichever
+    // comes second finds nothing left.
+    let deleted = forget_node(&db_pool, &devices, node_id).await?;
     match unknown {
         Some(e) if deleted == 0 => Err(e.into()),
         _ => Ok(NoContent),

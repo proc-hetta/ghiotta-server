@@ -3,6 +3,7 @@ pub mod errors;
 pub mod extractors;
 pub mod matter;
 pub mod models;
+mod removal;
 pub mod responses;
 mod routes;
 pub mod schema;
@@ -230,6 +231,12 @@ pub async fn make_server(
     let names = load_names(&mut db).await.context("loading device names")?;
     let presets = load_presets(&mut db).await.context("loading presets")?;
     let devices = Devices::spawn(matter.clone(), names, presets, shutdown.child_token());
+    tokio::spawn(removal::forget_removed_nodes(
+        matter.clone(),
+        db_pool.clone(),
+        devices.clone(),
+        shutdown.child_token(),
+    ));
     let state = AppState {
         config,
         db_pool: db_pool.clone(),
