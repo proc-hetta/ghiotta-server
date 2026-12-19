@@ -117,7 +117,7 @@ impl Hub {
                     ..device.clone()
                 };
                 state.devices.insert(id, device.clone());
-                state.publish(DeviceUpdateKind::Changed(device));
+                state.publish(DeviceUpdateKind::Device { device });
             }
         }
     }
@@ -142,7 +142,7 @@ impl Hub {
             .collect();
         for preset in changed {
             state.presets.insert(preset.id, preset.clone());
-            state.publish(DeviceUpdateKind::PresetChanged(preset));
+            state.publish(DeviceUpdateKind::Preset { preset });
         }
     }
 
@@ -162,14 +162,14 @@ impl Hub {
         let mut state = self.state.write();
         if state.presets.get(&preset.id) != Some(&preset) {
             state.presets.insert(preset.id, preset.clone());
-            state.publish(DeviceUpdateKind::PresetChanged(preset));
+            state.publish(DeviceUpdateKind::Preset { preset });
         }
     }
 
     pub(super) fn remove_preset(&self, id: i32) {
         let mut state = self.state.write();
         if state.presets.remove(&id).is_some() {
-            state.publish(DeviceUpdateKind::PresetRemoved(id));
+            state.publish(DeviceUpdateKind::PresetRemoved { id });
         }
     }
 
@@ -215,7 +215,7 @@ impl Hub {
         removed.sort_unstable();
         for id in removed {
             state.devices.remove(&id);
-            state.publish(DeviceUpdateKind::Removed(id));
+            state.publish(DeviceUpdateKind::Removed { id });
         }
         let mut changed: Vec<DeviceState> = fresh
             .into_iter()
@@ -224,7 +224,7 @@ impl Hub {
         changed.sort_by_key(|device| device.id);
         for device in changed {
             state.devices.insert(device.id, device.clone());
-            state.publish(DeviceUpdateKind::Changed(device));
+            state.publish(DeviceUpdateKind::Device { device });
         }
     }
 }

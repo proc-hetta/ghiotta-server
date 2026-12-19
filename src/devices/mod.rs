@@ -15,14 +15,16 @@ use num_enum::{IntoPrimitive, TryFromPrimitive};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeFromStr, SerializeDisplay, skip_serializing_none};
-use strum::{EnumDiscriminants, EnumIter};
+use strum::{EnumDiscriminants, EnumIter, IntoStaticStr};
 use tokio::sync::{MutexGuard, broadcast};
 use tokio_util::sync::CancellationToken;
 
 use crate::devices::preset::{Preset, PresetEntry, PresetState};
 use crate::matter::MatterClient;
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{EndpointId, ErrorCode, MatterNode, NodeId, Status};
+use crate::matter::protocol::{
+    CommissionFailureReason, EndpointId, ErrorCode, MatterNode, NodeId, Status,
+};
 
 // One controllable thing: a Matter endpoint. Written "node:endpoint", e.g. "5:1".
 #[derive(
@@ -275,20 +277,26 @@ pub struct DeviceSnapshot {
     pub presets: Vec<Preset>,
 }
 
-#[derive(Clone, Debug)]
+// Also the `data` of the SSE event named after its kind.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct DeviceUpdate {
     pub seq: u64,
+    #[serde(flatten)]
     pub kind: DeviceUpdateKind,
 }
 
-// Full states, not deltas: a client replaces what it holds.
-#[derive(Clone, Debug)]
+// Full states, not deltas: a client replaces what it holds. The SSE event
+// name is the variant's, in snake_case.
+#[derive(Clone, Debug, Serialize, JsonSchema, IntoStaticStr)]
+#[serde(untagged)]
+#[strum(serialize_all = "snake_case")]
 pub enum DeviceUpdateKind {
-    Changed(DeviceState),
-    Removed(DeviceId),
+    Device { device: DeviceState },
+    Removed { id: DeviceId },
     Connection { connected: bool },
-    PresetChanged(Preset),
-    PresetRemoved(i32),
+    // A preset was created or changed.
+    Preset { preset: Preset },
+    PresetRemoved { id: i32 },
 }
 
 // What went wrong with a device, for responses that report several devices'
@@ -316,33 +324,65 @@ impl DeviceError {
             Self::Unsupported(_) | Self::NotRestorable(_) => DeviceErrorKind::Unsupported,
             Self::InvalidValue(_) => DeviceErrorKind::InvalidValue,
             Self::Unavailable => DeviceErrorKind::Failed,
-            Self::Matter(e) => matter_error_kind(e),
+            Self::Matter(e) => DeviceErrorKind::from(e),
         }
     }
 }
 
-fn matter_error_kind(e: &MatterError) -> DeviceErrorKind {
-    let by_status = |status: Status| match status {
-        Status::UnsupportedCommand | Status::UnsupportedCluster | Status::UnsupportedEndpoint => {
-            Some(DeviceErrorKind::Unsupported)
+// The one classification of Matter failures; HTTP statuses derive from it.
+// A status the device sent comes first, then the commissioning failure
+// reason, then the server's error code.
+impl From<&MatterError> for DeviceErrorKind {
+    fn from(e: &MatterError) -> Self {
+        match e {
+            MatterError::Disconnected => Self::Offline,
+            MatterError::Timeout => Self::Timeout,
+            MatterError::Status { status, .. } => Self::by_status(*status).unwrap_or(Self::Failed),
+            MatterError::Server {
+                code,
+                status,
+                reason,
+                ..
+            } => status
+                .and_then(Self::by_status)
+                .unwrap_or_else(|| reason.map_or_else(|| Self::by_code(*code), Self::by_reason)),
+            MatterError::Protocol(_) => Self::Failed,
         }
-        Status::ConstraintError => Some(DeviceErrorKind::InvalidValue),
-        Status::Busy => Some(DeviceErrorKind::Busy),
-        Status::Timeout => Some(DeviceErrorKind::Timeout),
-        _ => None,
-    };
-    match e {
-        MatterError::Disconnected => DeviceErrorKind::Offline,
-        MatterError::Timeout => DeviceErrorKind::Timeout,
-        MatterError::Status { status, .. } => by_status(*status).unwrap_or(DeviceErrorKind::Failed),
-        MatterError::Server { code, status, .. } => {
-            status.and_then(by_status).unwrap_or(match code {
-                ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => DeviceErrorKind::Offline,
-                ErrorCode::NodeNotExists => DeviceErrorKind::NotFound,
-                _ => DeviceErrorKind::Failed,
-            })
+    }
+}
+
+impl DeviceErrorKind {
+    fn by_status(status: Status) -> Option<Self> {
+        match status {
+            Status::UnsupportedCommand
+            | Status::UnsupportedCluster
+            | Status::UnsupportedEndpoint => Some(Self::Unsupported),
+            Status::ConstraintError => Some(Self::InvalidValue),
+            Status::Busy => Some(Self::Busy),
+            Status::Timeout => Some(Self::Timeout),
+            _ => None,
         }
-        MatterError::Protocol(_) => DeviceErrorKind::Failed,
+    }
+
+    fn by_reason(reason: CommissionFailureReason) -> Self {
+        match reason {
+            // No device answered with this code.
+            CommissionFailureReason::NotDiscovered => Self::NotFound,
+            // A wrong or malformed code, or a device that isn't certified.
+            CommissionFailureReason::PasscodeMismatch
+            | CommissionFailureReason::InvalidPayload
+            | CommissionFailureReason::AttestationRejected => Self::InvalidValue,
+            CommissionFailureReason::Timeout => Self::Timeout,
+            CommissionFailureReason::Other => Self::Failed,
+        }
+    }
+
+    fn by_code(code: ErrorCode) -> Self {
+        match code {
+            ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => Self::Offline,
+            ErrorCode::NodeNotExists => Self::NotFound,
+            _ => Self::Failed,
+        }
     }
 }
 

@@ -23,10 +23,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::error;
 use validator::Validate;
 
-use crate::devices::preset::Preset;
-use crate::devices::{
-    Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, DeviceUpdateKind, Devices,
-};
+use crate::devices::{Action, DeviceId, DeviceSnapshot, DeviceState, DeviceUpdate, Devices};
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::smart_device::{SmartDevice, save_names};
 use crate::routes::NAME_MAX_LEN;
@@ -89,23 +86,15 @@ pub enum DeviceEvent {
     // `event: snapshot`: every device and preset. The first event, and again
     // after a client fell behind.
     Snapshot(DeviceSnapshot),
-    Device { seq: u64, device: DeviceState },
-    Removed { seq: u64, id: DeviceId },
-    Connection { seq: u64, connected: bool },
-    // A preset was created or changed.
-    Preset { seq: u64, preset: Preset },
-    PresetRemoved { seq: u64, id: i32 },
+    // `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
+    Update(Arc<DeviceUpdate>),
 }
 
 impl DeviceEvent {
     fn into_sse(self) -> Event {
         let (name, seq) = match &self {
             Self::Snapshot(snapshot) => ("snapshot", snapshot.seq),
-            Self::Device { seq, .. } => ("device", *seq),
-            Self::Removed { seq, .. } => ("removed", *seq),
-            Self::Connection { seq, .. } => ("connection", *seq),
-            Self::Preset { seq, .. } => ("preset", *seq),
-            Self::PresetRemoved { seq, .. } => ("preset_removed", *seq),
+            Self::Update(update) => (<&str>::from(&update.kind), update.seq),
         };
         let event = Event::default().event(name).id(seq.to_string());
         match serde_json::to_string(&self) {
@@ -114,28 +103,6 @@ impl DeviceEvent {
                 error!("Can't serialize a device event: {e}");
                 event.comment("serialization error")
             }
-        }
-    }
-}
-
-impl From<&DeviceUpdate> for DeviceEvent {
-    fn from(update: &DeviceUpdate) -> Self {
-        let seq = update.seq;
-        match &update.kind {
-            DeviceUpdateKind::Changed(device) => Self::Device {
-                seq,
-                device: device.clone(),
-            },
-            DeviceUpdateKind::Removed(id) => Self::Removed { seq, id: *id },
-            DeviceUpdateKind::Connection { connected } => Self::Connection {
-                seq,
-                connected: *connected,
-            },
-            DeviceUpdateKind::PresetChanged(preset) => Self::Preset {
-                seq,
-                preset: preset.clone(),
-            },
-            DeviceUpdateKind::PresetRemoved(id) => Self::PresetRemoved { seq, id: *id },
         }
     }
 }
@@ -181,7 +148,7 @@ fn device_events(
                     Ok(update) if update.seq <= seq => {}
                     Ok(update) => {
                         seq = update.seq;
-                        yield DeviceEvent::from(&*update);
+                        yield DeviceEvent::Update(update);
                     }
                     // Start over from a fresh snapshot. If the hub has
                     // stopped, the stream ends; the client's reconnect then
@@ -207,8 +174,9 @@ fn document_event_stream(op: TransformOperation<'_>) -> TransformOperation<'_> {
             content.insert(String::from("text/event-stream"), media);
         }
         response.description(
-            "Server-sent events: `snapshot`, then `device`, `removed` and `connection`. \
-             The event name says which `DeviceEvent` the data is; `id` is its `seq`.",
+            "Server-sent events: `snapshot`, then `device`, `removed`, `connection`, `preset` \
+             and `preset_removed`. The event name says which `DeviceEvent` the data is; `id` \
+             is its `seq`.",
         )
     })
 }

@@ -9,9 +9,9 @@ use http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use problem_details::ProblemDetails;
 use tracing::{error, warn};
 
-use crate::devices::DeviceError;
+use crate::devices::{DeviceError, DeviceErrorKind};
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{CommissionFailureReason, ErrorCode, Status};
+use crate::matter::protocol::ErrorCode;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -160,52 +160,29 @@ fn is_database_failure(e: &diesel::result::Error) -> bool {
 }
 
 fn matter_error_status(e: &MatterError) -> StatusCode {
-    match e {
-        MatterError::Disconnected => StatusCode::SERVICE_UNAVAILABLE,
-        MatterError::Timeout => StatusCode::GATEWAY_TIMEOUT,
-        MatterError::Protocol(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        MatterError::Status { status, .. } => device_status(*status),
-        MatterError::Server {
-            status: Some(status),
-            ..
-        } if device_status(*status) != StatusCode::BAD_GATEWAY => device_status(*status),
-        MatterError::Server {
-            reason: Some(reason),
-            ..
-        } => match reason {
-            // No device answered with this code.
-            CommissionFailureReason::NotDiscovered => StatusCode::NOT_FOUND,
-            // A wrong or malformed code, or a device that isn't certified.
-            CommissionFailureReason::PasscodeMismatch
-            | CommissionFailureReason::InvalidPayload
-            | CommissionFailureReason::AttestationRejected => StatusCode::UNPROCESSABLE_ENTITY,
-            CommissionFailureReason::Timeout => StatusCode::GATEWAY_TIMEOUT,
-            CommissionFailureReason::Other => StatusCode::BAD_GATEWAY,
-        },
-        MatterError::Server { code, .. } => match code {
-            ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => {
-                StatusCode::SERVICE_UNAVAILABLE
+    let kind = DeviceErrorKind::from(e);
+    // A request we built badly, or an answer that doesn't match our types:
+    // our bug, not the device's or the server's.
+    let ours = matches!(
+        e,
+        MatterError::Protocol(_)
+            | MatterError::Server {
+                code: ErrorCode::InvalidArguments | ErrorCode::InvalidCommand,
+                reason: None,
+                ..
             }
-            ErrorCode::NodeNotExists => StatusCode::NOT_FOUND,
-            ErrorCode::InvalidArguments | ErrorCode::InvalidCommand => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-            _ => StatusCode::BAD_GATEWAY,
-        },
+    );
+    if ours && kind == DeviceErrorKind::Failed {
+        return StatusCode::INTERNAL_SERVER_ERROR;
     }
-}
-
-fn device_status(status: Status) -> StatusCode {
-    match status {
-        // The device can't do what was asked: a client error, like an
-        // action refused by the `AcceptedCommandList` check.
-        Status::ConstraintError
-        | Status::UnsupportedCommand
-        | Status::UnsupportedCluster
-        | Status::UnsupportedEndpoint => StatusCode::UNPROCESSABLE_ENTITY,
-        Status::Timeout => StatusCode::GATEWAY_TIMEOUT,
-        Status::Busy => StatusCode::SERVICE_UNAVAILABLE,
-        _ => StatusCode::BAD_GATEWAY,
+    match kind {
+        DeviceErrorKind::NotFound => StatusCode::NOT_FOUND,
+        DeviceErrorKind::Offline | DeviceErrorKind::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        DeviceErrorKind::Unsupported | DeviceErrorKind::InvalidValue => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        DeviceErrorKind::Timeout => StatusCode::GATEWAY_TIMEOUT,
+        DeviceErrorKind::Failed => StatusCode::BAD_GATEWAY,
     }
 }
 
