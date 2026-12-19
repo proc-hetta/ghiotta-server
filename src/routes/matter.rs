@@ -2,6 +2,8 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use aide::axum::ApiRouter;
+use aide::openapi::ReferenceOr;
+use aide::transform::TransformOperation;
 use axum::Json;
 use axum::extract::State;
 use axum::response::NoContent;
@@ -16,7 +18,7 @@ use tracing::warn;
 use validator::Validate;
 
 use crate::devices::{DeviceState, Devices};
-use crate::errors::{ApiError, BODY, BY_ID, MATTER, problems};
+use crate::errors::{ApiError, BODY, BY_ID, MATTER, NOT_DISCOVERED, problems};
 use crate::extractors::{AdminToken, TokenSession};
 use crate::matter::commissioning::{
     CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
@@ -156,7 +158,7 @@ pub struct CommissionedNode {
 // Can take minutes: the device is looked for for up to
 // `matter_commission_timeout`. The database connection is taken only
 // afterwards, so slow commissionings don't hold the pool.
-#[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> }, transform: |op| problems(op, &[BODY, MATTER]) })]
+#[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> }, transform: |op| document_commission(op) })]
 pub async fn commission(
     _: TokenSession<AdminToken>,
     State(db_pool): State<PgPool>,
@@ -263,6 +265,20 @@ pub async fn commission(
             devices: found,
         }),
     ))
+}
+
+// Its 404 isn't about a path id, as elsewhere.
+fn document_commission(op: TransformOperation<'_>) -> TransformOperation<'_> {
+    let mut op = problems(op, &[BODY, NOT_DISCOVERED, MATTER]);
+    let not_found = op.inner_mut().responses.as_mut().and_then(|responses| {
+        responses
+            .responses
+            .get_mut(&aide::openapi::StatusCode::Code(404))
+    });
+    if let Some(ReferenceOr::Item(response)) = not_found {
+        response.description = String::from("No device answered with this code");
+    }
+    op
 }
 
 async fn save_new_names(db_pool: &PgPool, names: &[SmartDevice]) -> ApiResult<()> {

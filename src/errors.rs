@@ -270,6 +270,8 @@ pub(crate) const BODY: &[StatusCode] = &[StatusCode::BAD_REQUEST, StatusCode::UN
 pub(crate) const TAKEN: &[StatusCode] = &[StatusCode::CONFLICT];
 // A request refused after parsing, e.g. one that would leave no admin.
 pub(crate) const REFUSED: &[StatusCode] = &[StatusCode::UNPROCESSABLE_ENTITY];
+// Commissioning: no device answered with the code.
+pub(crate) const NOT_DISCOVERED: &[StatusCode] = &[StatusCode::NOT_FOUND];
 // A call to matterjs-server or the device.
 pub(crate) const MATTER: &[StatusCode] = &[
     StatusCode::BAD_GATEWAY,
