@@ -133,8 +133,9 @@ impl FromToken<AppState> for AdminToken {
         let authorized_device = AuthorizedDeviceToken::from_token(parts, state, token)
             .await?
             .authorized_device;
+        // Known, but not allowed.
         if !authorized_device.admin {
-            return Err(ApiError::Api(StatusCode::UNAUTHORIZED));
+            return Err(ApiError::Api(StatusCode::FORBIDDEN));
         }
         Ok(Self {
             authorized_device,

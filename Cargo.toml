@@ -25,7 +25,6 @@ indexmap = "2.14.2"
 num_enum = "0.7.6"
 problem_details = { version = "0.11.0", features = ["axum"] }
 quit = "2.0.0"
-reqwest = { version = "0.13.5", features = ["json"] }
 schemars = { version = "0.9", features = ["uuid1"] }
 serde = "1.0.229"
 serde-inline-default = "1.0.3"
@@ -34,14 +33,14 @@ serde_with = { version = "3.25.0", default-features = false, features = ["macros
 shrinkwraprs = "0.3.0"
 strum = { version = "0.28.0", features = ["derive"] }
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["macros", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = "0.30.0"
 tokio-util = "0.7.20"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["catch-panic", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-uuid = { version = "1.29.3", features = ["serde", "v4"] }
+uuid = { version = "1.29.3", features = ["serde"] }
 validator = { version = "0.20", features = ["derive"] }
 
 [features]

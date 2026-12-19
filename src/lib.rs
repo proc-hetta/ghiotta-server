@@ -12,6 +12,7 @@ pub mod responses;
 mod routes;
 pub mod schema;
 
+use std::any::Any;
 use std::time::Duration;
 
 use aide::axum::ApiRouter;
@@ -31,12 +32,14 @@ use diesel_async::pooled_connection::deadpool::{Hook, HookError, Object};
 use diesel_async::{AsyncMigrationHarness, AsyncPgConnection, RunQueryDsl, SimpleAsyncConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use futures::FutureExt;
+use http::StatusCode;
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
@@ -62,12 +65,6 @@ pub struct AppConfig {
     #[serde_inline_default(Duration::from_secs(60))]
     #[serde(with = "humantime_serde")]
     pub db_idle_in_transaction_timeout: Duration,
-    #[serde_inline_default(Duration::from_secs(30))]
-    #[serde(with = "humantime_serde")]
-    pub http_timeout: Duration,
-    #[serde_inline_default(Duration::from_secs(10))]
-    #[serde(with = "humantime_serde")]
-    pub http_connect_timeout: Duration,
     #[serde_inline_default(String::from("ws://127.0.0.1:5580/ws"))]
     pub matter_ws_url: String,
     #[serde_inline_default(Duration::from_secs(10))]
@@ -83,7 +80,6 @@ pub struct AppConfig {
 pub struct AppState {
     pub config: AppConfig,
     pub db_pool: PgPool,
-    pub http_client: reqwest::Client,
     pub matter: MatterClient,
     pub devices: Devices,
     pub shutdown: CancellationToken,
@@ -164,14 +160,15 @@ pub async fn run_migrations(connection: AsyncPgConnection) -> anyhow::Result<()>
 
 /// Builds the application service from `config`.
 ///
-/// This creates the database pool, runs pending migrations, builds the HTTP
-/// client and mounts the API routes under `/api/v1`.
+/// This creates the database pool, runs pending migrations, starts the
+/// Matter client and the device hub, and mounts the API routes under
+/// `/api/v1`.
 ///
 /// # Errors
 ///
 /// Returns an error if the database pool cannot be created, if getting a
 /// connection, running the migrations or loading the device names or presets
-/// fails, or if the HTTP client cannot be built.
+/// fails.
 pub async fn make_server(
     config: AppConfig,
     shutdown: CancellationToken,
@@ -183,11 +180,6 @@ pub async fn make_server(
         Some(Duration::from_secs(10)),
     )?;
     run_migrations_internal(&db_pool).await?;
-
-    let http_client = reqwest::Client::builder()
-        .connect_timeout(config.http_connect_timeout)
-        .timeout(config.http_timeout)
-        .build()?;
 
     // Doesn't wait for matterjs-server: the HTTP server starts even if it is
     // down, and the client keeps reconnecting in the background.
@@ -207,7 +199,6 @@ pub async fn make_server(
     let state = AppState {
         config,
         db_pool: db_pool.clone(),
-        http_client,
         matter,
         devices,
         shutdown,
@@ -242,8 +233,25 @@ where
     api_router.with_state(state).finish_api(&mut api_doc).layer(
         ServiceBuilder::new()
             .layer(trace_layer)
+            // A panicking handler answers 500 instead of dropping the
+            // connection.
+            .layer(CatchPanicLayer::custom(panic_response))
             .layer(Extension(Arc::new(api_doc))),
     )
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "signature required by `CatchPanicLayer::custom`"
+)]
+fn panic_response(panic: Box<dyn Any + Send + 'static>) -> axum::response::Response {
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("non-string panic payload");
+    error!("Handler panicked: {message}");
+    ApiError::Api(StatusCode::INTERNAL_SERVER_ERROR).into_response()
 }
 
 /// Waits for a shutdown signal (see [`wait_for_signal`]), then shuts the
