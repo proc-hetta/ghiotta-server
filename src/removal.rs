@@ -44,6 +44,11 @@ pub(crate) async fn forget_removed_nodes(
     shutdown: CancellationToken,
 ) {
     let (_, mut updates) = matter.watch();
+    // The first resync may have come before the subscription, while the
+    // names and presets were loading: its check runs here instead.
+    if matter.is_connected() {
+        warn_unknown_nodes(&matter, &devices);
+    }
     loop {
         let update = tokio::select! {
             () = shutdown.cancelled() => return,
@@ -78,7 +83,8 @@ fn warn_unknown_nodes(matter: &MatterClient, devices: &Devices) {
         .collect();
     if !unknown.is_empty() {
         warn!(
-            "matterjs-server doesn't know nodes {}, which still have names or presets;              if they were removed, forget them with DELETE {API_PREFIX}/matter/nodes/{{node_id}}",
+            "matterjs-server doesn't know nodes {}, which still have names or presets; \
+             if they were removed, forget them with DELETE {API_PREFIX}/matter/nodes/{{node_id}}",
             unknown.join(", ")
         );
     }
