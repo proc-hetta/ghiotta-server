@@ -1,7 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_with::skip_serializing_none;
 
-use crate::devices::{Action, Color, DeviceId, DeviceState};
+use crate::devices::{Action, Color, DeviceId, DeviceKind, DeviceState, ThermostatMode};
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Preset {
@@ -17,16 +18,23 @@ pub struct PresetEntry {
     pub state: PresetState,
 }
 
-// What a device is restored to, frozen from its `DeviceState`. A device that
-// was off is only switched off.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+// What a device is restored to, frozen from its `DeviceState`; the fields
+// are those of its kind. A light or relay that was off is only switched off.
+#[skip_serializing_none]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PresetState {
-    pub on: bool,
+    // Lights and relays.
+    pub on: Option<bool>,
     // 1–100 %.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<PresetColor>,
+    // Covers, % open.
+    pub position: Option<u8>,
+    pub tilt: Option<u8>,
+    // Thermostats; setpoints in °C.
+    pub mode: Option<ThermostatMode>,
+    pub heating_setpoint: Option<f64>,
+    pub cooling_setpoint: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -40,38 +48,43 @@ pub enum PresetColor {
 }
 
 impl PresetState {
+    // `None` for a device with nothing to restore: a sensor, or a cover that
+    // doesn't know its position.
     #[must_use]
-    pub fn freeze(device: &DeviceState) -> Self {
-        if !device.on {
-            return Self {
-                on: false,
-                brightness: None,
-                color: None,
-            };
-        }
-        let temperature = device
-            .color_temperature
-            .map(|temperature| PresetColor::Temperature {
-                kelvin: temperature.kelvin,
-            });
-        let color = match device.color {
-            Some(Color::Hs { hue, saturation }) => Some(PresetColor::Hs { hue, saturation }),
-            Some(Color::Xy { x, y }) => Some(PresetColor::Xy { x, y }),
-            // Colour temperature lights have no `color`, only the temperature.
-            Some(Color::Temperature) | None => temperature,
+    pub fn freeze(device: &DeviceState) -> Option<Self> {
+        let state = match device.kind {
+            DeviceKind::Light | DeviceKind::Relay if device.on? => Self {
+                on: Some(true),
+                brightness: device.brightness.flatten().filter(|&b| b > 0),
+                color: light_color(device),
+                ..Self::default()
+            },
+            DeviceKind::Light | DeviceKind::Relay => Self {
+                on: Some(false),
+                ..Self::default()
+            },
+            DeviceKind::Cover => Self {
+                position: device.position.flatten(),
+                tilt: device.tilt.flatten(),
+                ..Self::default()
+            },
+            DeviceKind::Thermostat => Self {
+                mode: Some(device.mode?),
+                heating_setpoint: device.heating_setpoint.map(|setpoint| setpoint.celsius),
+                cooling_setpoint: device.cooling_setpoint.map(|setpoint| setpoint.celsius),
+                ..Self::default()
+            },
+            DeviceKind::Sensor => return None,
         };
-        Self {
-            on: true,
-            brightness: device.brightness.flatten().filter(|&b| b > 0),
-            color,
-        }
+        (state != Self::default()).then_some(state)
     }
 
-    // In order: the colour first, which a light accepts while off, then the
-    // level, which also switches it on.
+    // In order: a light's colour first, which it accepts while off, then the
+    // level, which also switches it on; a thermostat's setpoints before its
+    // mode.
     #[must_use]
     pub fn actions(&self) -> Vec<Action> {
-        if !self.on {
+        if self.on == Some(false) {
             return vec![Action::Off];
         }
         let color = self.color.map(|color| match color {
@@ -79,11 +92,44 @@ impl PresetState {
             PresetColor::Hs { hue, saturation } => Action::SetColorHs { hue, saturation },
             PresetColor::Xy { x, y } => Action::SetColorXy { x, y },
         });
-        let level = self
-            .brightness
-            .map_or(Action::On, |brightness| Action::SetBrightness {
-                brightness,
-            });
-        color.into_iter().chain([level]).collect()
+        let level = self.on.map(|_| {
+            self.brightness
+                .map_or(Action::On, |brightness| Action::SetBrightness {
+                    brightness,
+                })
+        });
+        color
+            .into_iter()
+            .chain(level)
+            .chain(
+                self.position
+                    .map(|position| Action::SetPosition { position }),
+            )
+            .chain(self.tilt.map(|tilt| Action::SetTilt { tilt }))
+            .chain(
+                self.heating_setpoint
+                    .map(|celsius| Action::SetHeatingSetpoint { celsius }),
+            )
+            .chain(
+                self.cooling_setpoint
+                    .map(|celsius| Action::SetCoolingSetpoint { celsius }),
+            )
+            .chain(self.mode.map(|mode| Action::SetMode { mode }))
+            .collect()
+    }
+}
+
+// Colour temperature lights have no `color`, only the temperature.
+fn light_color(device: &DeviceState) -> Option<PresetColor> {
+    match device.color {
+        Some(Color::Hs { hue, saturation }) => Some(PresetColor::Hs { hue, saturation }),
+        Some(Color::Xy { x, y }) => Some(PresetColor::Xy { x, y }),
+        Some(Color::Temperature) | None => {
+            device
+                .color_temperature
+                .map(|temperature| PresetColor::Temperature {
+                    kelvin: temperature.kelvin,
+                })
+        }
     }
 }

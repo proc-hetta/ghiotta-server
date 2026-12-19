@@ -1,8 +1,17 @@
+pub mod boolean_state;
 pub mod color_control;
 pub mod descriptor;
 pub mod identify;
+pub mod illuminance_measurement;
 pub mod level_control;
+pub mod occupancy_sensing;
 pub mod on_off;
+pub mod power_source;
+pub mod pressure_measurement;
+pub mod relative_humidity_measurement;
+pub mod temperature_measurement;
+pub mod thermostat;
+pub mod window_covering;
 
 use std::time::Duration;
 

@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 pub enum DeviceType {
     Aggregator = 0x000E,
     BridgedNode = 0x0013,
+    ContactSensor = 0x0015,
     RootNode = 0x0016,
+    WaterLeakDetector = 0x0043,
     OnOffLight = 0x0100,
     DimmableLight = 0x0101,
     OnOffPlugInUnit = 0x010A,
@@ -19,6 +21,13 @@ pub enum DeviceType {
     ExtendedColorLight = 0x010D,
     MountedOnOffControl = 0x010F,
     MountedDimmableLoadControl = 0x0110,
+    LightSensor = 0x0106,
+    OccupancySensor = 0x0107,
+    WindowCovering = 0x0202,
+    Thermostat = 0x0301,
+    TemperatureSensor = 0x0302,
+    PressureSensor = 0x0305,
+    HumiditySensor = 0x0307,
     #[num_enum(catch_all)]
     Other(u32),
 }

@@ -1,13 +1,26 @@
 use std::collections::BTreeSet;
+use std::convert::identity;
 
 use strum::IntoEnumIterator;
 use tracing::warn;
 
 use crate::devices::actions::supports;
-use crate::devices::units::{cie_from_matter, from_254, level_to_percent, mireds_to_kelvin};
-use crate::devices::{ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState};
+use crate::devices::units::{
+    battery_percent, cie_from_matter, from_254, from_hundredths, level_to_percent, lux_from_matter,
+    mireds_to_kelvin, open_percent,
+};
+use crate::devices::{
+    ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, Setpoint,
+    ThermostatMode,
+};
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
-use crate::matter::clusters::{ClusterAttribute, descriptor, level_control, on_off};
+use crate::matter::clusters::occupancy_sensing::{self, OccupancyBitmap};
+use crate::matter::clusters::thermostat::{self, ControlSequenceOfOperationEnum as Sequence};
+use crate::matter::clusters::window_covering::{self, MovementStatus};
+use crate::matter::clusters::{
+    ClusterAttribute, boolean_state, descriptor, illuminance_measurement, level_control, on_off,
+    power_source, pressure_measurement, relative_humidity_measurement, temperature_measurement,
+};
 use crate::matter::device_types::DeviceType;
 use crate::matter::protocol::{AttributePath, EndpointId, MatterNode};
 
@@ -29,13 +42,18 @@ pub fn devices(node: &MatterNode, connected: bool) -> Vec<DeviceState> {
 #[must_use]
 pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Option<DeviceState> {
     let device_types = attribute::<descriptor::DeviceTypeList>(node, endpoint_id)?;
+    let is = |wanted: DeviceType| {
+        device_types
+            .iter()
+            .any(|device_type| device_type.device_type == wanted)
+    };
     let kind = device_types
         .iter()
-        .find_map(|device_type| kind(device_type.device_type))?;
-    // Every supported device type has OnOff; without it the endpoint isn't
-    // usable (yet), e.g. during an interview.
-    let on = attribute::<on_off::OnOff>(node, endpoint_id)?;
-    Some(DeviceState {
+        .filter_map(|device_type| kind(device_type.device_type))
+        .min()?;
+    let (min_level, max_level) = level_range(node, endpoint_id);
+    let state_value = || attribute::<boolean_state::StateValue>(node, endpoint_id);
+    let state = DeviceState {
         id: DeviceId {
             node_id: node.node_id,
             endpoint_id,
@@ -43,19 +61,97 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         name: None,
         kind,
         online: connected && node.available,
-        on,
-        brightness: has::<level_control::CurrentLevel>(node, endpoint_id)
-            .then(|| brightness(node, endpoint_id)),
+        on: attribute::<on_off::OnOff>(node, endpoint_id),
+        brightness: reading::<level_control::CurrentLevel, _, _>(node, endpoint_id, |level| {
+            level_to_percent(level, min_level, max_level)
+        }),
         color_temperature: color_temperature(node, endpoint_id),
         // A light with only colour temperature still reports `ColorMode`.
         color: (has::<color_control::CurrentHue>(node, endpoint_id)
             || has::<color_control::CurrentX>(node, endpoint_id))
         .then(|| color(node, endpoint_id))
         .flatten(),
+        temperature: reading::<temperature_measurement::MeasuredValue, _, _>(
+            node,
+            endpoint_id,
+            from_hundredths,
+        )
+        .or_else(|| {
+            reading::<thermostat::LocalTemperature, _, _>(node, endpoint_id, from_hundredths)
+        }),
+        humidity: reading::<relative_humidity_measurement::MeasuredValue, _, _>(
+            node,
+            endpoint_id,
+            from_hundredths,
+        ),
+        pressure: reading::<pressure_measurement::MeasuredValue, _, _>(node, endpoint_id, identity),
+        illuminance: reading::<illuminance_measurement::MeasuredValue, _, _>(
+            node,
+            endpoint_id,
+            lux_from_matter,
+        ),
+        occupied: attribute::<occupancy_sensing::Occupancy>(node, endpoint_id)
+            .map(|occupancy| occupancy.contains(OccupancyBitmap::OCCUPIED)),
+        contact: is(DeviceType::ContactSensor).then(state_value).flatten(),
+        leak: is(DeviceType::WaterLeakDetector)
+            .then(state_value)
+            .flatten(),
+        battery: battery(node, endpoint_id),
+        position: reading::<window_covering::CurrentPositionLiftPercent100ths, _, _>(
+            node,
+            endpoint_id,
+            open_percent,
+        ),
+        target_position: reading::<window_covering::TargetPositionLiftPercent100ths, _, _>(
+            node,
+            endpoint_id,
+            open_percent,
+        ),
+        tilt: reading::<window_covering::CurrentPositionTiltPercent100ths, _, _>(
+            node,
+            endpoint_id,
+            open_percent,
+        ),
+        moving: attribute::<window_covering::OperationalStatus>(node, endpoint_id)
+            .map(|status| status.global() != MovementStatus::Stopped),
+        mode: attribute::<thermostat::SystemMode>(node, endpoint_id)
+            .and_then(|mode| ThermostatMode::try_from(u8::from(mode)).ok()),
+        modes: has::<thermostat::SystemMode>(node, endpoint_id)
+            .then(|| thermostat_modes(node, endpoint_id)),
+        heating_setpoint: setpoint::<
+            thermostat::OccupiedHeatingSetpoint,
+            thermostat::MinHeatSetpointLimit,
+            thermostat::MaxHeatSetpointLimit,
+        >(node, endpoint_id, HEAT_LIMITS),
+        cooling_setpoint: setpoint::<
+            thermostat::OccupiedCoolingSetpoint,
+            thermostat::MinCoolSetpointLimit,
+            thermostat::MaxCoolSetpointLimit,
+        >(node, endpoint_id, COOL_LIMITS),
         actions: ActionKind::iter()
             .filter(|&action| supports(node, endpoint_id, action))
             .collect(),
-    })
+    };
+    is_ready(&state).then_some(state)
+}
+
+// Without its main attribute the endpoint isn't usable (yet), e.g. during an
+// interview.
+fn is_ready(state: &DeviceState) -> bool {
+    match state.kind {
+        DeviceKind::Light | DeviceKind::Relay => state.on.is_some(),
+        DeviceKind::Cover => state.moving.is_some(),
+        DeviceKind::Thermostat => state.modes.is_some(),
+        DeviceKind::Sensor => {
+            state.temperature.is_some()
+                || state.humidity.is_some()
+                || state.pressure.is_some()
+                || state.illuminance.is_some()
+                || state.occupied.is_some()
+                || state.contact.is_some()
+                || state.leak.is_some()
+        }
+    }
 }
 
 fn kind(device_type: DeviceType) -> Option<DeviceKind> {
@@ -68,6 +164,15 @@ fn kind(device_type: DeviceType) -> Option<DeviceKind> {
         | DeviceType::DimmablePlugInUnit
         | DeviceType::MountedOnOffControl
         | DeviceType::MountedDimmableLoadControl => Some(DeviceKind::Relay),
+        DeviceType::WindowCovering => Some(DeviceKind::Cover),
+        DeviceType::Thermostat => Some(DeviceKind::Thermostat),
+        DeviceType::ContactSensor
+        | DeviceType::WaterLeakDetector
+        | DeviceType::LightSensor
+        | DeviceType::OccupancySensor
+        | DeviceType::TemperatureSensor
+        | DeviceType::PressureSensor
+        | DeviceType::HumiditySensor => Some(DeviceKind::Sensor),
         _ => None,
     }
 }
@@ -108,12 +213,21 @@ pub(super) fn attribute<A: ClusterAttribute>(
         .flatten()
 }
 
-// Level → 1–100 %, scaled between the device's MinLevel and MaxLevel, so the
-// lowest level the device accepts is 1 %. `None` if the level is unknown.
-fn brightness(node: &MatterNode, endpoint_id: EndpointId) -> Option<u8> {
-    let level = attribute::<level_control::CurrentLevel>(node, endpoint_id)??;
-    let (min, max) = level_range(node, endpoint_id);
-    Some(level_to_percent(level, min, max))
+// A nullable attribute, converted: `None` if the endpoint doesn't report it,
+// `Some(None)` if it does but the value is unknown (or malformed).
+#[expect(
+    clippy::option_option,
+    reason = "absent and unknown differ, as in `DeviceState`"
+)]
+fn reading<A, T, U>(
+    node: &MatterNode,
+    endpoint_id: EndpointId,
+    convert: impl FnOnce(T) -> U,
+) -> Option<Option<U>>
+where
+    A: ClusterAttribute<Value = Option<T>>,
+{
+    has::<A>(node, endpoint_id).then(|| attribute::<A>(node, endpoint_id).flatten().map(convert))
 }
 
 // The device's MinLevel and MaxLevel, or the Matter defaults 1 and 254.
@@ -122,6 +236,85 @@ pub(super) fn level_range(node: &MatterNode, endpoint_id: EndpointId) -> (u8, u8
         attribute::<level_control::MinLevel>(node, endpoint_id).unwrap_or(1),
         attribute::<level_control::MaxLevel>(node, endpoint_id).unwrap_or(254),
     )
+}
+
+// The endpoint's own power source, or the node's on the root endpoint.
+#[expect(
+    clippy::option_option,
+    reason = "absent and unknown differ, as in `DeviceState`"
+)]
+fn battery(node: &MatterNode, endpoint_id: EndpointId) -> Option<Option<u8>> {
+    [endpoint_id, EndpointId(0)]
+        .into_iter()
+        .find_map(|endpoint_id| {
+            reading::<power_source::BatPercentRemaining, _, _>(node, endpoint_id, battery_percent)
+        })
+}
+
+// Setpoint limits when the thermostat doesn't report them: the Matter
+// defaults, in hundredths of a degree.
+pub(super) const HEAT_LIMITS: (i16, i16) = (700, 3000);
+pub(super) const COOL_LIMITS: (i16, i16) = (1600, 3200);
+
+// The thermostat's setpoint limits, or `defaults`.
+pub(super) fn setpoint_range<Min, Max>(
+    node: &MatterNode,
+    endpoint_id: EndpointId,
+    defaults: (i16, i16),
+) -> (i16, i16)
+where
+    Min: ClusterAttribute<Value = i16>,
+    Max: ClusterAttribute<Value = i16>,
+{
+    (
+        attribute::<Min>(node, endpoint_id).unwrap_or(defaults.0),
+        attribute::<Max>(node, endpoint_id).unwrap_or(defaults.1),
+    )
+}
+
+fn setpoint<S, Min, Max>(
+    node: &MatterNode,
+    endpoint_id: EndpointId,
+    defaults: (i16, i16),
+) -> Option<Setpoint>
+where
+    S: ClusterAttribute<Value = i16>,
+    Min: ClusterAttribute<Value = i16>,
+    Max: ClusterAttribute<Value = i16>,
+{
+    let celsius = attribute::<S>(node, endpoint_id)?;
+    let (min, max) = setpoint_range::<Min, Max>(node, endpoint_id, defaults);
+    Some(Setpoint {
+        celsius: from_hundredths(celsius),
+        min: from_hundredths(min),
+        max: from_hundredths(max),
+    })
+}
+
+// The modes `set_mode` accepts, by the thermostat's control sequence, or by
+// the setpoints it has when the sequence is unknown. Auto needs both and the
+// AutoMode feature, which brings `MinSetpointDeadBand`.
+pub(super) fn thermostat_modes(node: &MatterNode, endpoint_id: EndpointId) -> Vec<ThermostatMode> {
+    let (heat, cool) = match attribute::<thermostat::ControlSequenceOfOperation>(node, endpoint_id)
+    {
+        Some(Sequence::CoolingOnly | Sequence::CoolingWithReheat) => (false, true),
+        Some(Sequence::HeatingOnly | Sequence::HeatingWithReheat) => (true, false),
+        Some(Sequence::CoolingAndHeating | Sequence::CoolingAndHeatingWithReheat) => (true, true),
+        Some(Sequence::Other(_)) | None => (
+            has::<thermostat::OccupiedHeatingSetpoint>(node, endpoint_id),
+            has::<thermostat::OccupiedCoolingSetpoint>(node, endpoint_id),
+        ),
+    };
+    let auto = heat && cool && has::<thermostat::MinSetpointDeadBand>(node, endpoint_id);
+    [
+        (true, ThermostatMode::Off),
+        (heat, ThermostatMode::Heat),
+        (cool, ThermostatMode::Cool),
+        (auto, ThermostatMode::Auto),
+    ]
+    .into_iter()
+    .filter_map(|(offered, mode)| offered.then_some(mode))
+    .collect()
 }
 
 fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<ColorTemperature> {

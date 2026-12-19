@@ -11,9 +11,10 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use futures::future::join_all;
+use num_enum::{IntoPrimitive, TryFromPrimitive};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use serde_with::{DeserializeFromStr, SerializeDisplay};
+use serde_with::{DeserializeFromStr, SerializeDisplay, skip_serializing_none};
 use strum::{EnumDiscriminants, EnumIter};
 use tokio::sync::{MutexGuard, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -69,33 +70,99 @@ impl JsonSchema for DeviceId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+// In order of precedence, for an endpoint with several device types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceKind {
     Light,
     Relay,
+    Cover,
+    Thermostat,
+    Sensor,
 }
 
 // The complete state of one device. Optional fields are present only when the
-// device supports them.
+// device supports them; `Option<Option<_>>` fields are `null` while the device
+// reports no value.
+#[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DeviceState {
     pub id: DeviceId,
     // Given by the user; `null` until named.
+    #[serialize_always]
     pub name: Option<String>,
     pub kind: DeviceKind,
     // The node is reachable and matterjs-server is connected.
     pub online: bool,
-    pub on: bool,
-    // 1–100 %, `null` if the device doesn't report its level.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    // Lights and relays.
+    pub on: Option<bool>,
+    // 1–100 %.
     pub brightness: Option<Option<u8>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub color_temperature: Option<ColorTemperature>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    // Sensors. `temperature` is also a thermostat's room temperature.
+    // °C.
+    pub temperature: Option<Option<f64>>,
+    // Relative humidity, %.
+    pub humidity: Option<Option<f64>>,
+    // hPa.
+    pub pressure: Option<Option<i16>>,
+    // lux.
+    pub illuminance: Option<Option<f64>>,
+    pub occupied: Option<bool>,
+    // A contact sensor: `true` when closed.
+    pub contact: Option<bool>,
+    // A leak detector: `true` when it detects water.
+    pub leak: Option<bool>,
+    // %, for battery-powered devices.
+    pub battery: Option<Option<u8>>,
+    // Covers, in % open: 100 is fully open.
+    pub position: Option<Option<u8>>,
+    pub target_position: Option<Option<u8>>,
+    pub tilt: Option<Option<u8>>,
+    pub moving: Option<bool>,
+    // Thermostats. `modes` are the ones `set_mode` accepts.
+    pub mode: Option<ThermostatMode>,
+    pub modes: Option<Vec<ThermostatMode>>,
+    pub heating_setpoint: Option<Setpoint>,
+    pub cooling_setpoint: Option<Setpoint>,
     // What `POST /devices/{id}/actions` accepts for this device.
     pub actions: Vec<ActionKind>,
+}
+
+// The same values as Matter's `SystemMode`, which they convert to and from.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    TryFromPrimitive,
+    IntoPrimitive,
+)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum ThermostatMode {
+    Off = 0,
+    Auto = 1,
+    Cool = 3,
+    Heat = 4,
+    EmergencyHeat = 5,
+    Precooling = 6,
+    FanOnly = 7,
+    Dry = 8,
+    Sleep = 9,
+}
+
+// °C, with the range the thermostat accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct Setpoint {
+    pub celsius: f64,
+    pub min: f64,
+    pub max: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -152,6 +219,30 @@ pub enum Action {
     Identify {
         seconds: u16,
     },
+    Open,
+    Close,
+    Stop,
+    // % open.
+    SetPosition {
+        #[schemars(range(max = 100))]
+        position: u8,
+    },
+    // % open.
+    SetTilt {
+        #[schemars(range(max = 100))]
+        tilt: u8,
+    },
+    // One of the thermostat's `modes`.
+    SetMode {
+        mode: ThermostatMode,
+    },
+    // °C, clamped to the thermostat's range.
+    SetHeatingSetpoint {
+        celsius: f64,
+    },
+    SetCoolingSetpoint {
+        celsius: f64,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -166,6 +257,8 @@ pub enum DeviceError {
     Unsupported(ActionKind),
     #[error("invalid value: {0}")]
     InvalidValue(String),
+    #[error("device {0} has no state a preset can restore")]
+    NotRestorable(DeviceId),
     #[error("the device hub has stopped")]
     Unavailable,
     #[error(transparent)]
@@ -220,7 +313,7 @@ impl DeviceError {
         match self {
             Self::NotFound(_) | Self::PresetNotFound(_) => DeviceErrorKind::NotFound,
             Self::Offline(_) => DeviceErrorKind::Offline,
-            Self::Unsupported(_) => DeviceErrorKind::Unsupported,
+            Self::Unsupported(_) | Self::NotRestorable(_) => DeviceErrorKind::Unsupported,
             Self::InvalidValue(_) => DeviceErrorKind::InvalidValue,
             Self::Unavailable => DeviceErrorKind::Failed,
             Self::Matter(e) => matter_error_kind(e),
@@ -319,7 +412,8 @@ impl Devices {
     /// # Errors
     ///
     /// [`DeviceError::NotFound`] for an unknown device,
-    /// [`DeviceError::Offline`] for one whose state may be stale.
+    /// [`DeviceError::Offline`] for one whose state may be stale,
+    /// [`DeviceError::NotRestorable`] for a sensor.
     pub fn freeze(&self, ids: &[DeviceId]) -> Result<Vec<PresetEntry>, DeviceError> {
         let ids: BTreeSet<DeviceId> = ids.iter().copied().collect();
         ids.into_iter()
@@ -328,10 +422,8 @@ impl Devices {
                 if !device.online {
                     return Err(DeviceError::Offline(id));
                 }
-                Ok(PresetEntry {
-                    id,
-                    state: PresetState::freeze(&device),
-                })
+                let state = PresetState::freeze(&device).ok_or(DeviceError::NotRestorable(id))?;
+                Ok(PresetEntry { id, state })
             })
             .collect()
     }

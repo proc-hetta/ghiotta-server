@@ -64,3 +64,47 @@ pub(super) fn cie_from_matter(value: u16) -> f64 {
 pub(super) fn cie_to_matter(value: f64) -> u16 {
     (value * 65536.0).round().clamp(0.0, f64::from(0xFEFF_u16)) as u16
 }
+
+// Hundredths (of a degree, of a percent) → the unit.
+pub(super) fn from_hundredths(value: impl Into<f64>) -> f64 {
+    value.into() / 100.0
+}
+
+// °C → hundredths, rounded; `None` if it doesn't fit Matter's `int16`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "checked to be within i16 first"
+)]
+pub(super) fn celsius_to_matter(celsius: f64) -> Option<i16> {
+    let hundredths = (celsius * 100.0).round();
+    (f64::from(i16::MIN)..=f64::from(i16::MAX))
+        .contains(&hundredths)
+        .then_some(hundredths as i16)
+}
+
+// Matter stores 10000 × log10(lux) + 1; 0 is below the sensor's range. One
+// decimal is plenty.
+pub(super) fn lux_from_matter(value: u16) -> f64 {
+    if value == 0 {
+        return 0.0;
+    }
+    let lux = 10_f64.powf(f64::from(value - 1) / 10_000.0);
+    (lux * 10.0).round() / 10.0
+}
+
+// Half-percent steps (0–200) → %, rounded up.
+pub(super) fn battery_percent(half_percent: u8) -> u8 {
+    half_percent.min(200).div_ceil(2)
+}
+
+// Matter's covers count hundredths of a percent closed; the API counts
+// percent open.
+pub(super) fn open_percent(closed_100ths: u16) -> u8 {
+    let closed = (u32::from(closed_100ths.min(10_000)) + 50) / 100;
+    u8::try_from(100 - closed).unwrap_or(0)
+}
+
+// The inverse of `open_percent`.
+pub(super) fn closed_100ths(open_percent: u8) -> u16 {
+    (100 - u16::from(open_percent.min(100))) * 100
+}

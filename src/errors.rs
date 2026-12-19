@@ -46,6 +46,7 @@ impl IntoResponse for ApiError {
             Self::Device(
                 DeviceError::Unsupported(_)
                 | DeviceError::InvalidValue(_)
+                | DeviceError::NotRestorable(_)
                 | DeviceError::Offline(_),
             )
             | Self::InvalidRequest(_) => StatusCode::UNPROCESSABLE_ENTITY,
