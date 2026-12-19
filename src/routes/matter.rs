@@ -273,9 +273,10 @@ async fn save_new_names(db_pool: &PgPool, names: &[SmartDevice]) -> ApiResult<()
 }
 
 // Decommissions the node (it leaves our fabric), forgets its names and
-// takes its devices out of the presets. A node matterjs-server doesn't know
-// is still cleaned up here, so a removal whose cleanup failed can be retried;
-// it is a 404 only if there was nothing to clean up either.
+// takes its devices out of the presets, deleting the presets left empty. A
+// node matterjs-server doesn't know is still cleaned up here, so a removal
+// whose cleanup failed can be retried; it is a 404 only if there was nothing
+// to clean up either.
 #[api_route(DELETE "/nodes/{node_id}" with AppState)]
 pub async fn remove_node(
     node_id: u64,

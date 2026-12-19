@@ -135,9 +135,15 @@ impl Hub {
                 preset
             })
             .collect();
+        // Like the database, which deletes the presets left empty.
         for preset in changed {
-            state.presets.insert(preset.id, preset.clone());
-            state.publish(DeviceUpdateKind::Preset { preset });
+            if preset.devices.is_empty() {
+                state.presets.remove(&preset.id);
+                state.publish(DeviceUpdateKind::PresetRemoved { id: preset.id });
+            } else {
+                state.presets.insert(preset.id, preset.clone());
+                state.publish(DeviceUpdateKind::Preset { preset });
+            }
         }
     }
 

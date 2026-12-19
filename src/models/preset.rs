@@ -1,4 +1,5 @@
 use diesel::deserialize::Queryable;
+use diesel::dsl::{exists, not};
 use diesel::pg::Pg;
 use diesel::prelude::Insertable;
 use diesel::result::QueryResult;
@@ -187,7 +188,8 @@ pub async fn delete_preset(db: &mut AsyncPgConnection, id: i32) -> QueryResult<(
     }
 }
 
-// Returns how many preset entries were deleted.
+// Deletes the presets left without devices too. Returns how many preset
+// entries and presets were deleted.
 /// # Errors
 ///
 /// Returns an error if the query fails.
@@ -195,11 +197,21 @@ pub async fn delete_node_from_presets(
     db: &mut AsyncPgConnection,
     node_id: NodeId,
 ) -> QueryResult<usize> {
-    diesel::delete(
+    let preset_ids: Vec<i32> = diesel::delete(
         preset_devices::table.filter(preset_devices::node_id.eq(node_id_column(node_id))),
     )
+    .returning(preset_devices::preset_id)
+    .get_results(db)
+    .await?;
+    let remaining = preset_devices::table.filter(preset_devices::preset_id.eq(presets::id));
+    let emptied = diesel::delete(
+        presets::table
+            .filter(presets::id.eq_any(&preset_ids))
+            .filter(not(exists(remaining))),
+    )
     .execute(db)
-    .await
+    .await?;
+    Ok(preset_ids.len() + emptied)
 }
 
 async fn insert_devices(
