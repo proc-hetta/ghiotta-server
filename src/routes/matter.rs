@@ -17,7 +17,7 @@ use tracing::warn;
 use validator::Validate;
 
 use crate::devices::{DeviceState, Devices};
-use crate::errors::ApiError;
+use crate::errors::{ApiError, problems};
 use crate::extractors::{AdminToken, TokenSession};
 use crate::matter::commissioning::{
     CommissionOnNetwork, CommissionWithCode, OnboardingPayload, PairingCode,
@@ -157,7 +157,7 @@ pub struct CommissionedNode {
 // Can take minutes: the device is looked for for up to
 // `matter_commission_timeout`. The database connection is taken only
 // afterwards, so slow commissionings don't hold the pool.
-#[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> } })]
+#[api_route(POST "/commission" with AppState { responses: { 201: Json<CommissionedNode> }, transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY, StatusCode::BAD_GATEWAY, StatusCode::SERVICE_UNAVAILABLE, StatusCode::GATEWAY_TIMEOUT]) })]
 pub async fn commission(
     _: TokenSession<AdminToken>,
     State(db_pool): State<PgPool>,
@@ -277,7 +277,7 @@ async fn save_new_names(db_pool: &PgPool, names: &[SmartDevice]) -> ApiResult<()
 // node matterjs-server doesn't know is still cleaned up here, so a removal
 // whose cleanup failed can be retried; it is a 404 only if there was nothing
 // to clean up either.
-#[api_route(DELETE "/nodes/{node_id}" with AppState)]
+#[api_route(DELETE "/nodes/{node_id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::BAD_GATEWAY, StatusCode::SERVICE_UNAVAILABLE, StatusCode::GATEWAY_TIMEOUT]) })]
 pub async fn remove_node(
     node_id: u64,
     _: TokenSession<AdminToken>,

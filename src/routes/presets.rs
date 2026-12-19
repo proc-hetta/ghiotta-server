@@ -4,6 +4,7 @@ use axum::extract::State;
 use axum::response::NoContent;
 use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
+use http::StatusCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -11,6 +12,7 @@ use validator::Validate;
 
 use crate::devices::preset::Preset;
 use crate::devices::{DeviceErrorKind, DeviceId, Devices};
+use crate::errors::problems;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::preset::{create_preset, delete_preset, load_preset, update_preset};
 use crate::responses::Created;
@@ -25,7 +27,7 @@ pub async fn get_presets(
     Ok(Json(devices.presets()))
 }
 
-#[api_route(GET "/{id}" with AppState)]
+#[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND]) })]
 pub async fn get_preset(
     id: i32,
     _: TokenSession<AuthorizedDeviceToken>,
@@ -44,7 +46,7 @@ pub struct NewPreset {
 }
 
 // 404 for an unknown device, 422 for an offline one, 409 for a taken name.
-#[api_route(POST "/" with AppState)]
+#[api_route(POST "/" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::CONFLICT, StatusCode::UNPROCESSABLE_ENTITY]) })]
 pub async fn create(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -70,7 +72,7 @@ pub struct PresetChange {
 
 // 404 for an unknown preset or device, 422 for an offline device, 409 for a
 // taken name.
-#[api_route(PATCH "/{id}" with AppState)]
+#[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::CONFLICT, StatusCode::UNPROCESSABLE_ENTITY]) })]
 pub async fn change(
     id: i32,
     _: TokenSession<AdminToken>,
@@ -89,7 +91,7 @@ pub async fn change(
     Ok(Json(preset))
 }
 
-#[api_route(DELETE "/{id}" with AppState)]
+#[api_route(DELETE "/{id}" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND]) })]
 pub async fn delete(
     id: i32,
     _: TokenSession<AdminToken>,
@@ -124,7 +126,7 @@ pub struct DeviceFailure {
 // Sends every device its saved state. 200 even if some devices fail: each
 // device's outcome is in `results`. The new states follow on the event
 // stream.
-#[api_route(POST "/{id}/apply" with AppState)]
+#[api_route(POST "/{id}/apply" with AppState { transform: |op| problems(op, &[StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND]) })]
 pub async fn apply(
     id: i32,
     _: TokenSession<AuthorizedDeviceToken>,

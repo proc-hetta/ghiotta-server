@@ -1,4 +1,7 @@
 use aide::OperationOutput;
+use aide::generate::GenContext;
+use aide::openapi::{MediaType, Operation, ReferenceOr, Response as ResponseDoc, SchemaObject};
+use aide::transform::TransformOperation;
 use axum::body::to_bytes;
 use axum::response::{IntoResponse, Response};
 use deadpool::managed::TimeoutType;
@@ -8,7 +11,9 @@ use diesel_async::pooled_connection::deadpool::PoolError;
 use http::HeaderValue;
 use http::StatusCode;
 use http::header::{CONTENT_LENGTH, CONTENT_TYPE, WWW_AUTHENTICATE};
+use indexmap::IndexMap;
 use problem_details::ProblemDetails;
+use schemars::JsonSchema;
 use tracing::{error, warn};
 
 use crate::devices::{DeviceError, DeviceErrorKind};
@@ -212,6 +217,82 @@ fn matter_error_status(e: &MatterError) -> StatusCode {
     }
 }
 
+// The body of every error response (RFC 9457), for the API documentation;
+// `problem_details` writes it.
+#[derive(JsonSchema)]
+#[expect(dead_code, reason = "only describes a body")]
+struct Problem {
+    // `about:blank` when the status says it all.
+    r#type: Option<String>,
+    title: Option<String>,
+    status: Option<u16>,
+    detail: Option<String>,
+}
+
+pub(crate) fn problem_response(ctx: &mut GenContext, status: Option<StatusCode>) -> ResponseDoc {
+    let description = match status.map(|status| status.as_u16()) {
+        None => "Any other error",
+        Some(400) => "Malformed request",
+        Some(401) => "Missing, unknown or disabled token",
+        Some(403) => "Needs an admin token",
+        Some(404) => "Not found",
+        Some(409) => "The name or token is already in use",
+        Some(422) => "Invalid request, or not something the device can do",
+        Some(502) => "matterjs-server, the device or the database failed",
+        Some(503) => "Not connected to matterjs-server, or the device is offline or busy",
+        Some(504) => "The device or matterjs-server didn't answer in time",
+        Some(_) => status
+            .and_then(|status| status.canonical_reason())
+            .unwrap_or("Error"),
+    };
+    let media = MediaType {
+        schema: Some(SchemaObject {
+            json_schema: ctx.schema.subschema_for::<Problem>(),
+            example: None,
+            external_docs: None,
+        }),
+        ..MediaType::default()
+    };
+    ResponseDoc {
+        description: String::from(description),
+        content: IndexMap::from([(String::from("application/problem+json"), media)]),
+        ..ResponseDoc::default()
+    }
+}
+
+// Documents the errors an operation answers with, beyond the ones every
+// operation (or its token) has.
+pub(crate) fn problems<'a>(
+    mut op: TransformOperation<'a>,
+    statuses: &[StatusCode],
+) -> TransformOperation<'a> {
+    let responses = op.inner_mut().responses.get_or_insert_default();
+    aide::generate::in_context(|ctx| {
+        for &status in statuses {
+            responses.responses.insert(
+                aide::openapi::StatusCode::Code(status.as_u16()),
+                ReferenceOr::Item(problem_response(ctx, Some(status))),
+            );
+        }
+    });
+    op
+}
+
 impl OperationOutput for ApiError {
     type Inner = Self;
+
+    fn operation_response(ctx: &mut GenContext, _: &mut Operation) -> Option<ResponseDoc> {
+        Some(problem_response(ctx, None))
+    }
+
+    // The `default` response.
+    fn inferred_responses(
+        ctx: &mut GenContext,
+        operation: &mut Operation,
+    ) -> Vec<(Option<u16>, ResponseDoc)> {
+        Self::operation_response(ctx, operation)
+            .map(|response| (None, response))
+            .into_iter()
+            .collect()
+    }
 }

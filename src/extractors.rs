@@ -1,5 +1,7 @@
 use std::marker::PhantomData;
 
+use aide::generate::GenContext;
+use aide::openapi::{Operation, Response};
 use aide::{OperationInput, OperationIo};
 use axum::extract::{FromRef, FromRequestParts, OptionalFromRequestParts};
 use axum::http::request::Parts;
@@ -14,7 +16,7 @@ use http::StatusCode;
 use indexmap::indexmap;
 use uuid::Uuid;
 
-use crate::errors::ApiError;
+use crate::errors::{ApiError, problem_response};
 use crate::models::authorized_device::{AuthorizedDevice, token_hash};
 use crate::schema::authorized_devices;
 use crate::{ApiResult, AppState, PgPool};
@@ -89,14 +91,43 @@ where
 // The OpenAPI security scheme of the tokens.
 pub const BEARER_AUTH: &str = "bearerAuth";
 
-impl<FT> OperationInput for TokenSession<FT> {
-    fn operation_input(
-        _: &mut aide::generate::GenContext,
-        operation: &mut aide::openapi::Operation,
-    ) {
-        operation.security.push(indexmap! {
-            String::from(BEARER_AUTH) => vec![],
-        });
+fn document_token(operation: &mut Operation) {
+    let requirement = indexmap! { String::from(BEARER_AUTH) => vec![] };
+    if !operation.security.contains(&requirement) {
+        operation.security.push(requirement);
+    }
+}
+
+fn token_errors(ctx: &mut GenContext, statuses: &[StatusCode]) -> Vec<(Option<u16>, Response)> {
+    statuses
+        .iter()
+        .map(|&status| (Some(status.as_u16()), problem_response(ctx, Some(status))))
+        .collect()
+}
+
+impl OperationInput for TokenSession<AuthorizedDeviceToken> {
+    fn operation_input(_: &mut GenContext, operation: &mut Operation) {
+        document_token(operation);
+    }
+
+    fn inferred_early_responses(
+        ctx: &mut GenContext,
+        _: &mut Operation,
+    ) -> Vec<(Option<u16>, Response)> {
+        token_errors(ctx, &[StatusCode::UNAUTHORIZED])
+    }
+}
+
+impl OperationInput for TokenSession<AdminToken> {
+    fn operation_input(_: &mut GenContext, operation: &mut Operation) {
+        document_token(operation);
+    }
+
+    fn inferred_early_responses(
+        ctx: &mut GenContext,
+        _: &mut Operation,
+    ) -> Vec<(Option<u16>, Response)> {
+        token_errors(ctx, &[StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN])
     }
 }
 
