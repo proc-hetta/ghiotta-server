@@ -1,4 +1,5 @@
 pub mod boolean_state;
+pub mod bridged_device_basic_information;
 pub mod color_control;
 pub mod descriptor;
 pub mod fan_control;

@@ -348,6 +348,9 @@ pub enum DeviceError {
     PresetNotFound(i32),
     #[error("device {0} is offline")]
     Offline(DeviceId),
+    // Its bridge reports it unreachable.
+    #[error("device {0} can't be reached through its bridge")]
+    Unreachable(DeviceId),
     #[error("the device doesn't support {0:?}")]
     Unsupported(ActionKind),
     #[error("invalid value: {0}")]
@@ -413,7 +416,7 @@ impl DeviceError {
     pub fn kind(&self) -> DeviceErrorKind {
         match self {
             Self::NotFound(_) | Self::PresetNotFound(_) => DeviceErrorKind::NotFound,
-            Self::Offline(_) => DeviceErrorKind::Offline,
+            Self::Offline(_) | Self::Unreachable(_) => DeviceErrorKind::Offline,
             Self::Unsupported(_) | Self::NotRestorable(_) => DeviceErrorKind::Unsupported,
             Self::InvalidValue(_) => DeviceErrorKind::InvalidValue,
             Self::Unavailable => DeviceErrorKind::Failed,
@@ -626,6 +629,10 @@ impl Devices {
             .node(id.node_id)
             .filter(|node| project::device(node, id.endpoint_id, false).is_some())
             .ok_or(DeviceError::NotFound(id))?;
+        // Refused at once: the bridge already says it can't reach the device.
+        if !project::reachable(&node, id.endpoint_id) {
+            return Err(DeviceError::Unreachable(id));
+        }
         actions::perform(&self.matter, &node, id.endpoint_id, action).await
     }
 }

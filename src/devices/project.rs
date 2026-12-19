@@ -24,8 +24,9 @@ use crate::matter::clusters::thermostat::{
 };
 use crate::matter::clusters::window_covering::{self, MovementStatus};
 use crate::matter::clusters::{
-    ClusterAttribute, boolean_state, descriptor, illuminance_measurement, level_control,
-    power_source, pressure_measurement, relative_humidity_measurement, temperature_measurement,
+    ClusterAttribute, boolean_state, bridged_device_basic_information, descriptor,
+    illuminance_measurement, level_control, power_source, pressure_measurement,
+    relative_humidity_measurement, temperature_measurement,
 };
 use crate::matter::device_types::DeviceType;
 use crate::matter::protocol::{AttributePath, EndpointId, MatterNode, NodeId};
@@ -66,7 +67,7 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         },
         name: None,
         kind,
-        online: connected && node.available,
+        online: connected && node.available && reachable(node, endpoint_id),
         on: attribute::<on_off::OnOff>(node, endpoint_id),
         power_on_behavior: has::<on_off::StartUpOnOff>(node, endpoint_id).then(|| {
             attribute::<on_off::StartUpOnOff>(node, endpoint_id).and_then(power_on_behavior)
@@ -190,6 +191,25 @@ fn kind(device_type: DeviceType) -> Option<DeviceKind> {
         | DeviceType::HumiditySensor => Some(DeviceKind::Sensor),
         _ => None,
     }
+}
+
+// Whether a device behind a bridge can be reached, by the `Reachable` of its
+// bridged node: its own endpoint, or for a composed device the endpoint whose
+// parts include it. True for devices not behind a bridge.
+pub(super) fn reachable(node: &MatterNode, endpoint_id: EndpointId) -> bool {
+    let reachable =
+        |endpoint_id| attribute::<bridged_device_basic_information::Reachable>(node, endpoint_id);
+    reachable(endpoint_id)
+        .or_else(|| {
+            endpoints(node)
+                .into_iter()
+                .filter(|&parent| {
+                    attribute::<descriptor::PartsList>(node, parent)
+                        .is_some_and(|parts| parts.contains(&endpoint_id))
+                })
+                .find_map(reachable)
+        })
+        .unwrap_or(true)
 }
 
 // Endpoints are the ones with a Descriptor, which every endpoint has.
