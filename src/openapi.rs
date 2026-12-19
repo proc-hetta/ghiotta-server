@@ -29,7 +29,7 @@ pub(crate) fn bearer_scheme() -> SecurityScheme {
 #[derive(JsonSchema)]
 #[expect(dead_code, reason = "only describes a body")]
 struct Problem {
-    // `about:blank` when the status says it all.
+    /// `about:blank` when the status says it all.
     r#type: Option<String>,
     title: Option<String>,
     status: Option<u16>,

@@ -89,8 +89,9 @@ impl Devices {
         self.hub.lock_presets().await
     }
 
-    // The current state of the devices, to save in a preset; each device
-    // once, sorted.
+    /// The current state of the devices, to save in a preset; each device
+    /// once, sorted.
+    ///
     /// # Errors
     ///
     /// [`DeviceError::NotFound`] for an unknown device,
@@ -145,8 +146,9 @@ impl Devices {
         self.hub.get(id).ok_or(DeviceError::NotFound(id))
     }
 
-    // The snapshot holds everything up to its `seq`; the receiver gets every
-    // update after it.
+    /// The snapshot holds everything up to its `seq`; the receiver gets every
+    /// update after it.
+    ///
     /// # Errors
     ///
     /// Returns [`DeviceError::Unavailable`] if the hub has stopped.
@@ -156,8 +158,9 @@ impl Devices {
         self.hub.watch().ok_or(DeviceError::Unavailable)
     }
 
-    // Returns once the device has accepted the command; the new state follows
-    // through the attribute reports.
+    /// Returns once the device has accepted the command; the new state follows
+    /// through the attribute reports.
+    ///
     /// # Errors
     ///
     /// [`DeviceError::NotFound`] for an unknown device,

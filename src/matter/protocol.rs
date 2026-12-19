@@ -300,8 +300,9 @@ impl MatterNode {
             .transpose()
     }
 
-    // Whether the endpoint lists `C` in its cluster's `AcceptedCommandList`;
-    // `None` if it doesn't report the list.
+    /// Whether the endpoint lists `C` in its cluster's `AcceptedCommandList`;
+    /// `None` if it doesn't report the list.
+    ///
     /// # Errors
     ///
     /// Returns an error if the list isn't a list of command ids.

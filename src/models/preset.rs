@@ -9,7 +9,7 @@ use crate::models::device::{Color, DeviceId, DeviceKind, DeviceState, FanMode, T
 pub struct Preset {
     pub id: i32,
     pub name: String,
-    // Sorted by device id.
+    /// Sorted by device id.
     pub devices: Vec<PresetEntry>,
 }
 
@@ -19,21 +19,21 @@ pub struct PresetEntry {
     pub state: PresetState,
 }
 
-// What a device is restored to, frozen from its `DeviceState`; the fields
-// are those of its kind. A light or relay that was off is only switched off.
+/// What a device is restored to, frozen from its `DeviceState`; the fields
+/// are those of its kind. A light or relay that was off is only switched off.
 #[skip_serializing_none]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PresetState {
-    // Lights and relays.
+    /// Lights and relays.
     pub on: Option<bool>,
-    // 1–100 %.
+    /// 1–100 %.
     pub brightness: Option<u8>,
     pub color: Option<PresetColor>,
-    // Covers, % open.
+    /// Covers, % open.
     pub position: Option<u8>,
     pub tilt: Option<u8>,
-    // Thermostats; setpoints in °C. `on` too for those that have it (air
-    // conditioners, some fans). Fans have only `fan_mode`.
+    /// Thermostats; setpoints in °C. `on` too for those that have it (air
+    /// conditioners, some fans). Fans have only `fan_mode`.
     pub mode: Option<ThermostatMode>,
     pub heating_setpoint: Option<f64>,
     pub cooling_setpoint: Option<f64>,
@@ -43,11 +43,19 @@ pub struct PresetState {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum PresetColor {
-    Temperature { kelvin: u16 },
-    // Hue in degrees (0–360), saturation in % (0–100).
-    Hs { hue: u16, saturation: u8 },
-    // CIE 1931 coordinates (0–1).
-    Xy { x: f64, y: f64 },
+    Temperature {
+        kelvin: u16,
+    },
+    /// Hue in degrees (0–360), saturation in % (0–100).
+    Hs {
+        hue: u16,
+        saturation: u8,
+    },
+    /// CIE 1931 coordinates (0–1).
+    Xy {
+        x: f64,
+        y: f64,
+    },
 }
 
 impl PresetState {

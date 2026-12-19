@@ -13,13 +13,13 @@ use crate::models::preset::Preset;
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct DeviceSnapshot {
     pub seq: u64,
-    // matterjs-server is connected.
+    /// matterjs-server is connected.
     pub connected: bool,
     pub devices: Vec<DeviceState>,
     pub presets: Vec<Preset>,
 }
 
-// Also the `data` of the SSE event named after its kind.
+/// Also the `data` of the SSE event named after its kind.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct DeviceUpdate {
     pub seq: u64,
@@ -27,28 +27,38 @@ pub struct DeviceUpdate {
     pub kind: DeviceUpdateKind,
 }
 
-// Full states, not deltas: a client replaces what it holds. The SSE event
-// name is the variant's, in snake_case.
+/// Full states, not deltas: a client replaces what it holds. The SSE event
+/// name is the variant's, in `snake_case`.
 #[derive(Clone, Debug, Serialize, JsonSchema, IntoStaticStr)]
 #[serde(untagged)]
 #[strum(serialize_all = "snake_case")]
 pub enum DeviceUpdateKind {
-    Device { device: Box<DeviceState> },
-    Removed { id: DeviceId },
-    Connection { connected: bool },
-    // A preset was created or changed.
-    Preset { preset: Preset },
-    PresetRemoved { id: i32 },
+    Device {
+        device: Box<DeviceState>,
+    },
+    Removed {
+        id: DeviceId,
+    },
+    Connection {
+        connected: bool,
+    },
+    /// A preset was created or changed.
+    Preset {
+        preset: Preset,
+    },
+    PresetRemoved {
+        id: i32,
+    },
 }
 
-// The `data` of each event; the SSE event name says which one it is.
+/// The `data` of each event; the SSE event name says which one it is.
 #[derive(Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DeviceEvent {
-    // `event: snapshot`: every device and preset. The first event, and again
-    // after a client fell behind.
+    /// `event: snapshot`: every device and preset. The first event, and again
+    /// after a client fell behind.
     Snapshot(DeviceSnapshot),
-    // `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
+    /// `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
     Update(Arc<DeviceUpdate>),
 }
 

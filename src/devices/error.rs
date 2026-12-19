@@ -29,18 +29,18 @@ pub enum DeviceError {
     Matter(#[from] MatterError),
 }
 
-// What went wrong with a device, for responses that report several devices'
-// outcomes at once.
+/// What went wrong with a device, for responses that report several devices'
+/// outcomes at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceErrorKind {
     NotFound,
-    // Unreachable, not ready, or matterjs-server is disconnected.
+    /// Unreachable, not ready, or matterjs-server is disconnected.
     Offline,
     Unsupported,
     InvalidValue,
     Busy,
-    // No answer in time.
+    /// No answer in time.
     Timeout,
     Failed,
 }

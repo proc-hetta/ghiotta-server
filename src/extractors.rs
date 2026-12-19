@@ -131,6 +131,7 @@ impl OperationInput for TokenSession<AdminToken> {
 
 pub struct AuthorizedDeviceToken {
     pub authorized_device: AuthorizedDevice,
+    // Private: only `from_token` builds one, after checking the token.
     _phantom: PhantomData<()>,
 }
 
@@ -151,6 +152,7 @@ impl FromToken<AppState> for AuthorizedDeviceToken {
 
 pub struct AdminToken {
     pub authorized_device: AuthorizedDevice,
+    // Private: only `from_token` builds one, after checking the token.
     _phantom: PhantomData<()>,
 }
 

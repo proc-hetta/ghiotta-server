@@ -79,7 +79,8 @@ impl PresetDeviceRow {
     }
 }
 
-// Every preset with its devices, sorted by id.
+/// Every preset with its devices, sorted by id.
+///
 /// # Errors
 ///
 /// Returns an error if a query fails.
@@ -118,7 +119,8 @@ pub async fn load_preset(db: &mut AsyncPgConnection, id: i32) -> QueryResult<Pre
     Ok(row.into_preset(devices))
 }
 
-// Returns the new preset's id.
+/// Returns the new preset's id.
+///
 /// # Errors
 ///
 /// Returns an error if a query fails, e.g. with a unique violation when the
@@ -140,7 +142,8 @@ pub async fn create_preset(
     .await
 }
 
-// Renames the preset and/or replaces its devices.
+/// Renames the preset and/or replaces its devices.
+///
 /// # Errors
 ///
 /// Returns [`diesel::result::Error::NotFound`] if no preset has this id, or
@@ -188,8 +191,9 @@ pub async fn delete_preset(db: &mut AsyncPgConnection, id: i32) -> QueryResult<(
     }
 }
 
-// Deletes the presets left without devices too. Returns how many preset
-// entries and presets were deleted.
+/// Deletes the presets left without devices too. Returns how many preset
+/// entries and presets were deleted.
+///
 /// # Errors
 ///
 /// Returns an error if the query fails.

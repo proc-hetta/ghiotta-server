@@ -68,61 +68,61 @@ pub enum DeviceKind {
     Sensor,
 }
 
-// The complete state of one device. Optional fields are present only when the
-// device supports them; `Option<Option<_>>` fields are `null` while the device
-// reports no value.
+/// The complete state of one device. Optional fields are present only when the
+/// device supports them; `Option<Option<_>>` fields are `null` while the device
+/// reports no value.
 #[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DeviceState {
     pub id: DeviceId,
-    // Given by the user; `null` until named.
+    /// Given by the user; `null` until named.
     #[serialize_always]
     pub name: Option<String>,
     pub kind: DeviceKind,
-    // The node is reachable and matterjs-server is connected.
+    /// The node is reachable and matterjs-server is connected.
     pub online: bool,
-    // Lights and relays.
+    /// Lights and relays.
     pub on: Option<bool>,
-    // What the device does when power comes back; `null` for a value we
-    // don't know.
+    /// What the device does when power comes back; `null` for a value we
+    /// don't know.
     pub power_on_behavior: Option<Option<PowerOnBehavior>>,
-    // 1–100 %.
+    /// 1–100 %.
     pub brightness: Option<Option<u8>>,
     pub color_temperature: Option<ColorTemperature>,
     pub color: Option<Color>,
-    // Sensors. `temperature` is also a thermostat's room temperature.
-    // °C.
+    /// Sensors. `temperature` is also a thermostat's room temperature.
+    /// °C.
     pub temperature: Option<Option<f64>>,
-    // Relative humidity, %.
+    /// Relative humidity, %.
     pub humidity: Option<Option<f64>>,
-    // hPa.
+    /// hPa.
     pub pressure: Option<Option<i16>>,
-    // lux.
+    /// lux.
     pub illuminance: Option<Option<f64>>,
     pub occupied: Option<bool>,
-    // A contact sensor: `true` when closed.
+    /// A contact sensor: `true` when closed.
     pub contact: Option<bool>,
-    // A leak detector: `true` when it detects water.
+    /// A leak detector: `true` when it detects water.
     pub leak: Option<bool>,
-    // %, for battery-powered devices.
+    /// %, for battery-powered devices.
     pub battery: Option<Option<u8>>,
-    // Covers, in % open: 100 is fully open.
+    /// Covers, in % open: 100 is fully open.
     pub position: Option<Option<u8>>,
     pub target_position: Option<Option<u8>>,
     pub tilt: Option<Option<u8>>,
     pub moving: Option<bool>,
-    // Thermostats. `modes` are the ones `set_mode` accepts.
+    /// Thermostats. `modes` are the ones `set_mode` accepts.
     pub mode: Option<ThermostatMode>,
     pub modes: Option<Vec<ThermostatMode>>,
     pub heating_setpoint: Option<Setpoint>,
     pub cooling_setpoint: Option<Setpoint>,
-    // What the equipment is doing right now.
+    /// What the equipment is doing right now.
     pub running: Option<ThermostatRunning>,
-    // Fans, and devices with one (e.g. air conditioners). `fan_modes` are the
-    // ones `set_fan_mode` accepts.
+    /// Fans, and devices with one (e.g. air conditioners). `fan_modes` are the
+    /// ones `set_fan_mode` accepts.
     pub fan_mode: Option<FanMode>,
     pub fan_modes: Option<Vec<FanMode>>,
-    // What `POST /devices/{id}/actions` accepts for this device.
+    /// What `POST /devices/{id}/actions` accepts for this device.
     pub actions: Vec<ActionKind>,
 }
 
@@ -160,7 +160,7 @@ pub enum PowerOnBehavior {
     Off,
     On,
     Toggle,
-    // The state before the power went off.
+    /// The state before the power went off.
     Previous,
 }
 
@@ -170,7 +170,7 @@ pub enum ThermostatRunning {
     Idle,
     Heating,
     Cooling,
-    // Only the fan.
+    /// Only the fan.
     Fan,
 }
 
@@ -199,7 +199,7 @@ pub enum FanMode {
     Smart = 6,
 }
 
-// °C, with the range the thermostat accepts.
+/// °C, with the range the thermostat accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Setpoint {
     pub celsius: f64,
@@ -214,14 +214,14 @@ pub struct ColorTemperature {
     pub max_kelvin: u16,
 }
 
-// The light's current colour, by the mode it is in.
+/// The light's current colour, by the mode it is in.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Color {
-    // Hue in degrees (0–360), saturation in % (0–100).
+    /// Hue in degrees (0–360), saturation in % (0–100).
     Hs { hue: u16, saturation: u8 },
-    // CIE 1931 coordinates (0–1).
+    /// CIE 1931 coordinates (0–1).
     Xy { x: f64, y: f64 },
-    // The light shows `color_temperature`.
+    /// The light shows `color_temperature`.
     Temperature,
 }

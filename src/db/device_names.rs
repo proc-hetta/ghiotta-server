@@ -53,7 +53,8 @@ pub fn node_device_names(devices: &[DeviceState], name: &str) -> Vec<DeviceNameR
     }
 }
 
-// Every stored name, by device.
+/// Every stored name, by device.
+///
 /// # Errors
 ///
 /// Returns an error if the query fails.
@@ -68,7 +69,8 @@ pub async fn load_names(db: &mut AsyncPgConnection) -> QueryResult<HashMap<Devic
         .collect())
 }
 
-// Inserts the names, replacing those the devices already had.
+/// Inserts the names, replacing those the devices already had.
+///
 /// # Errors
 ///
 /// Returns an error if the query fails, e.g. with a unique violation when a
@@ -84,7 +86,8 @@ pub async fn save_names(db: &mut AsyncPgConnection, names: &[DeviceNameRow]) -> 
         .map(drop)
 }
 
-// Returns how many names were deleted.
+/// Returns how many names were deleted.
+///
 /// # Errors
 ///
 /// Returns an error if the query fails.

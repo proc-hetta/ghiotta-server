@@ -169,8 +169,9 @@ impl PairingCode {
 }
 
 impl MatterClient {
-    // Looks for the device for up to `discovery_timeout`, then pairs it. With
-    // a setup PIN, `ip_address` skips discovery.
+    /// Looks for the device for up to `discovery_timeout`, then pairs it. With
+    /// a setup PIN, `ip_address` skips discovery.
+    ///
     /// # Errors
     ///
     /// Same as [`MatterClient::call`], with the discovery timeout and a

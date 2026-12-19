@@ -18,8 +18,8 @@ pub struct MatterServerInfo {
     pub schema_version: u32,
     pub min_supported_schema_version: u32,
     pub sdk_version: Option<String>,
-    // 64-bit ids as hex strings: JSON numbers above 2^53 lose precision in
-    // JavaScript clients.
+    /// 64-bit ids as hex strings: JSON numbers above 2^53 lose precision in
+    /// JavaScript clients.
     pub fabric_id: Option<String>,
     pub compressed_fabric_id: Option<String>,
     pub wifi_credentials_set: bool,
@@ -30,9 +30,9 @@ pub struct MatterServerInfo {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct MatterStatus {
     pub state: MatterConnectionState,
-    // Why the last connection attempt failed, while disconnected.
+    /// Why the last connection attempt failed, while disconnected.
     pub reason: Option<String>,
-    // Set while connected or incompatible.
+    /// Set while connected or incompatible.
     pub server: Option<MatterServerInfo>,
 }
 

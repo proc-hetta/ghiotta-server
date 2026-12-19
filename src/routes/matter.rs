@@ -41,26 +41,26 @@ pub async fn status(
 
 #[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]
 pub struct CommissionRequest {
-    // What kind of code this is decides how the device is looked for:
-    // - a QR payload ("MT:…"): over BLE if the QR code says the device
-    //   supports it, and on the IP network;
-    // - an 11 or 21-digit manual pairing code (dashes and spaces allowed):
-    //   over BLE and on the IP network; also the codes another controller
-    //   shares;
-    // - an 8-digit setup PIN: on the IP network only.
+    /// What kind of code this is decides how the device is looked for:
+    /// - a QR payload ("MT:…"): over BLE if the QR code says the device
+    ///   supports it, and on the IP network;
+    /// - an 11 or 21-digit manual pairing code (dashes and spaces allowed):
+    ///   over BLE and on the IP network; also the codes another controller
+    ///   shares;
+    /// - an 8-digit setup PIN: on the IP network only.
     pub code: String,
-    // Given to the node's devices: as is for one device, as "name 1",
-    // "name 2", … in endpoint order for more.
+    /// Given to the node's devices: as is for one device, as "name 1",
+    /// "name 2", … in endpoint order for more.
     #[validate(length(min = 1, max = COMMISSION_NAME_MAX_LEN))]
     pub name: Option<String>,
-    // Stored by matterjs-server and given to the Wi-Fi devices it
-    // commissions over BLE, this time and later.
+    /// Stored by matterjs-server and given to the Wi-Fi devices it
+    /// commissions over BLE, this time and later.
     #[validate(nested)]
     pub wifi: Option<WifiCredentials>,
-    // A Thread operational dataset, as hex; stored like `wifi`.
+    /// A Thread operational dataset, as hex; stored like `wifi`.
     #[validate(length(min = 2))]
     pub thread_dataset: Option<String>,
-    // Only with a setup PIN: the device's address, to skip discovery.
+    /// Only with a setup PIN: the device's address, to skip discovery.
     pub ip_address: Option<IpAddr>,
 }
 
@@ -75,8 +75,8 @@ pub struct WifiCredentials {
 pub struct CommissionedNode {
     pub node_id: u64,
     pub devices: Vec<DeviceState>,
-    // The requested name (or a suffixed one) belongs to another device, so
-    // the devices are unnamed; rename them with `PUT /devices/{id}/name`.
+    /// The requested name (or a suffixed one) belongs to another device, so
+    /// the devices are unnamed; rename them with `PUT /devices/{id}/name`.
     pub name_conflict: bool,
 }
 

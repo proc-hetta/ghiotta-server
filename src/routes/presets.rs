@@ -43,7 +43,7 @@ pub async fn get(
 pub struct NewPreset {
     #[validate(length(min = 1, max = NAME_MAX_LEN))]
     pub name: String,
-    // Saved with their current state; they must be online.
+    /// Saved with their current state; they must be online.
     #[validate(length(min = 1))]
     pub devices: Vec<DeviceId>,
 }
@@ -68,7 +68,7 @@ pub async fn create(
 pub struct PresetChange {
     #[validate(length(min = 1, max = NAME_MAX_LEN))]
     pub name: Option<String>,
-    // Replaces the saved devices with these, saved with their current state.
+    /// Replaces the saved devices with these, saved with their current state.
     #[validate(length(min = 1))]
     pub devices: Option<Vec<DeviceId>>,
 }
@@ -109,14 +109,14 @@ pub async fn delete(
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct AppliedPreset {
-    // One per device of the preset.
+    /// One per device of the preset.
     pub results: Vec<DeviceResult>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct DeviceResult {
     pub id: DeviceId,
-    // `null` once the device has accepted every command.
+    /// `null` once the device has accepted every command.
     pub error: Option<DeviceFailure>,
 }
 
