@@ -32,7 +32,7 @@ use crate::routes::COMMISSION_NAME_MAX_LEN;
 use crate::state::AppState;
 
 #[api_route(GET "/status" with AppState)]
-pub async fn status(
+pub async fn get_matter_status(
     _: TokenSession<AdminToken>,
     State(matter): State<MatterClient>,
 ) -> ApiResult<Json<MatterStatus>> {
@@ -189,7 +189,7 @@ pub async fn remove_node(
 
 pub fn router() -> ApiRouter<AppState> {
     ApiRouter::new()
-        .typed_api_route(status)
+        .typed_api_route(get_matter_status)
         .typed_api_route(commission)
         .typed_api_route(remove_node)
 }

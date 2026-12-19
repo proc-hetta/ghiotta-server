@@ -6,8 +6,8 @@ use axum_typed_routing::{TypedApiRouter, api_route};
 use axum_valid::Valid;
 
 use crate::db::authorized_devices::{
-    create_authorized_device, delete_authorized_device, load_authorized_device,
-    load_authorized_devices, update_authorized_device,
+    insert_authorized_device, load_authorized_device, load_authorized_devices,
+    patch_authorized_device, remove_authorized_device,
 };
 use crate::errors::ApiResult;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
@@ -20,7 +20,7 @@ use crate::server::API_PREFIX;
 use crate::state::{AppState, Revocations};
 
 #[api_route(GET "/" with AppState)]
-pub async fn list(
+pub async fn get_authorized_devices(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<Vec<AuthorizedDevice>>> {
@@ -28,18 +28,18 @@ pub async fn list(
 }
 
 #[api_route(POST "/" with AppState { transform: |op| problems(op, &[BODY, TAKEN]) })]
-pub async fn create(
+pub async fn create_authorized_device(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
     Valid(Json(authorized_device)): Valid<Json<NewAuthorizedDevice>>,
 ) -> ApiResult<Created<Json<AuthorizedDevice>>> {
-    let authorized_device = create_authorized_device(&mut db, authorized_device).await?;
+    let authorized_device = insert_authorized_device(&mut db, authorized_device).await?;
     let location = format!("{API_PREFIX}/authorized-devices/{}", authorized_device.id);
     Ok(Created::new(location).body(Json(authorized_device)))
 }
 
 #[api_route(GET "/{id}" with AppState { transform: |op| problems(op, &[BY_ID]) })]
-pub async fn get(
+pub async fn get_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
@@ -49,14 +49,14 @@ pub async fn get(
 
 // 422 if no enabled admin would be left.
 #[api_route(PATCH "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, BODY, TAKEN]) })]
-pub async fn update(
+pub async fn update_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
     State(revocations): State<Revocations>,
     mut db: PgConnection,
     Valid(Json(change)): Valid<Json<PatchAuthorizedDevice>>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    let authorized_device = update_authorized_device(&mut db, id, &change).await?;
+    let authorized_device = patch_authorized_device(&mut db, id, &change).await?;
     if !authorized_device.enabled {
         revocations.revoke(id);
     }
@@ -65,19 +65,19 @@ pub async fn update(
 
 // 422 if no enabled admin would be left.
 #[api_route(DELETE "/{id}" with AppState { transform: |op| problems(op, &[BY_ID, REFUSED]) })]
-pub async fn delete(
+pub async fn delete_authorized_device(
     id: i32,
     _: TokenSession<AdminToken>,
     State(revocations): State<Revocations>,
     mut db: PgConnection,
 ) -> ApiResult<NoContent> {
-    delete_authorized_device(&mut db, id).await?;
+    remove_authorized_device(&mut db, id).await?;
     revocations.revoke(id);
     Ok(NoContent)
 }
 
 #[api_route(GET "/self" with AppState)]
-pub async fn get_self(
+pub async fn get_self_authorized_device(
     TokenSession(token): TokenSession<AuthorizedDeviceToken>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
     Ok(Json(token.authorized_device))
@@ -85,10 +85,10 @@ pub async fn get_self(
 
 pub fn router() -> ApiRouter<AppState> {
     ApiRouter::new()
-        .typed_api_route(list)
-        .typed_api_route(create)
-        .typed_api_route(get)
-        .typed_api_route(update)
-        .typed_api_route(delete)
-        .typed_api_route(get_self)
+        .typed_api_route(get_authorized_devices)
+        .typed_api_route(create_authorized_device)
+        .typed_api_route(get_authorized_device)
+        .typed_api_route(update_authorized_device)
+        .typed_api_route(delete_authorized_device)
+        .typed_api_route(get_self_authorized_device)
 }

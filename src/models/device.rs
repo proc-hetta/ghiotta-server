@@ -69,8 +69,8 @@ pub enum DeviceKind {
 }
 
 /// The complete state of one device. Optional fields are present only when the
-/// device supports them; `Option<Option<_>>` fields are `null` while the device
-/// reports no value.
+/// device supports them; some of them are `null` while the device reports no
+/// value.
 #[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DeviceState {
@@ -160,7 +160,7 @@ pub enum PowerOnBehavior {
     Off,
     On,
     Toggle,
-    /// The state before the power went off.
+    // The state before the power went off.
     Previous,
 }
 
@@ -170,7 +170,7 @@ pub enum ThermostatRunning {
     Idle,
     Heating,
     Cooling,
-    /// Only the fan.
+    // Only the fan.
     Fan,
 }
 

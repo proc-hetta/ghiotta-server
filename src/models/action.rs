@@ -9,12 +9,12 @@ use crate::models::device::{FanMode, PowerOnBehavior, ThermostatMode};
 pub enum IdentifyEffect {
     Blink,
     Breathe,
-    /// Confirms an action, e.g. a green flash.
+    // Confirms an action, e.g. a green flash.
     Okay,
     ChannelChange,
-    /// Ends the current effect after its current cycle.
+    // Ends the current effect after its current cycle.
     Finish,
-    /// Ends the current effect at once.
+    // Ends the current effect at once.
     Stop,
 }
 
@@ -28,27 +28,27 @@ pub enum Action {
     On,
     Off,
     Toggle,
-    /// Switches the device on, and off again after at least `seconds`.
+    // Switches the device on, and off again after at least `seconds`.
     OnFor {
         #[schemars(range(min = 1, max = 6553))]
         seconds: u16,
     },
-    /// One of `off`, `on`, `toggle`, `previous`.
+    // One of `off`, `on`, `toggle`, `previous`.
     SetPowerOnBehavior {
         power_on_behavior: PowerOnBehavior,
     },
-    /// Also switches the device on.
+    // Also switches the device on.
     SetBrightness {
         #[schemars(range(min = 1, max = 100))]
         brightness: u8,
     },
-    /// Doesn't switch the device on or off: a light that is off shows it when
-    /// it next turns on.
+    // Doesn't switch the device on or off: a light that is off shows it when
+    // it next turns on.
     SetBrightnessOnly {
         #[schemars(range(min = 1, max = 100))]
         brightness: u8,
     },
-    /// Clamped to the light's range.
+    // Clamped to the light's range.
     SetColorTemperature {
         kelvin: u16,
     },
@@ -64,39 +64,39 @@ pub enum Action {
         #[schemars(range(min = 0.0, max = 1.0))]
         y: f64,
     },
-    /// Zero stops identifying.
+    // Zero stops identifying.
     Identify {
         seconds: u16,
     },
-    /// A visual effect, e.g. to find a light.
+    // A visual effect, e.g. to find a light.
     TriggerEffect {
         effect: IdentifyEffect,
     },
     Open,
     Close,
     Stop,
-    /// % open.
+    // % open.
     SetPosition {
         #[schemars(range(max = 100))]
         position: u8,
     },
-    /// % open.
+    // % open.
     SetTilt {
         #[schemars(range(max = 100))]
         tilt: u8,
     },
-    /// One of the thermostat's `modes`.
+    // One of the thermostat's `modes`.
     SetMode {
         mode: ThermostatMode,
     },
-    /// °C, clamped to the thermostat's range.
+    // °C, clamped to the thermostat's range.
     SetHeatingSetpoint {
         celsius: f64,
     },
     SetCoolingSetpoint {
         celsius: f64,
     },
-    /// One of the device's `fan_modes`.
+    // One of the device's `fan_modes`.
     SetFanMode {
         fan_mode: FanMode,
     },

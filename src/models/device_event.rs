@@ -55,10 +55,10 @@ pub enum DeviceUpdateKind {
 #[derive(Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DeviceEvent {
-    /// `event: snapshot`: every device and preset. The first event, and again
-    /// after a client fell behind.
+    // `event: snapshot`: every device and preset. The first event, and again
+    // after a client fell behind.
     Snapshot(DeviceSnapshot),
-    /// `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
+    // `event: device`, `removed`, `connection`, `preset` or `preset_removed`.
     Update(Arc<DeviceUpdate>),
 }
 

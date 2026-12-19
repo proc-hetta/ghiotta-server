@@ -88,7 +88,7 @@ pub async fn find_enabled_by_token(
 ///
 /// Returns an error if the query fails, e.g. with a unique violation when the
 /// name or token is taken.
-pub async fn create_authorized_device(
+pub async fn insert_authorized_device(
     db: &mut AsyncPgConnection,
     device: NewAuthorizedDevice,
 ) -> QueryResult<AuthorizedDevice> {
@@ -104,7 +104,7 @@ pub async fn create_authorized_device(
 /// Returns [`diesel::result::Error::NotFound`] if no authorized device has
 /// this id, [`ApiError::InvalidRequest`] if no enabled admin would be left,
 /// or an error if a query fails.
-pub async fn update_authorized_device(
+pub async fn patch_authorized_device(
     db: &mut AsyncPgConnection,
     id: i32,
     change: &PatchAuthorizedDevice,
@@ -131,7 +131,7 @@ pub async fn update_authorized_device(
 /// Returns [`diesel::result::Error::NotFound`] if no authorized device has
 /// this id, [`ApiError::InvalidRequest`] if no enabled admin would be left,
 /// or an error if a query fails.
-pub async fn delete_authorized_device(db: &mut AsyncPgConnection, id: i32) -> ApiResult<()> {
+pub async fn remove_authorized_device(db: &mut AsyncPgConnection, id: i32) -> ApiResult<()> {
     db.transaction(async |db| {
         lock_admins(db).await?;
         let deleted = diesel::delete(authorized_devices::table.find(id))

@@ -35,12 +35,12 @@ pub enum DeviceError {
 #[serde(rename_all = "snake_case")]
 pub enum DeviceErrorKind {
     NotFound,
-    /// Unreachable, not ready, or matterjs-server is disconnected.
+    // Unreachable, not ready, or matterjs-server is disconnected.
     Offline,
     Unsupported,
     InvalidValue,
     Busy,
-    /// No answer in time.
+    // No answer in time.
     Timeout,
     Failed,
 }
