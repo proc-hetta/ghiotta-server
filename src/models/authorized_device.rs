@@ -35,3 +35,10 @@ pub struct PatchAuthorizedDevice {
     pub admin: Option<bool>,
     pub enabled: Option<bool>,
 }
+
+impl PatchAuthorizedDevice {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.admin.is_none() && self.enabled.is_none()
+    }
+}
