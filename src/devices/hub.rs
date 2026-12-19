@@ -92,10 +92,7 @@ impl Hub {
     }
 
     pub(super) fn name(&self, devices: &mut [DeviceState]) {
-        let state = self.state.read();
-        for device in devices {
-            device.name = state.names.get(&device.id).cloned();
-        }
+        self.state.read().name(devices);
     }
 
     pub(super) fn set_names(&self, names: impl IntoIterator<Item = (DeviceId, Option<String>)>) {
@@ -189,9 +186,7 @@ impl Hub {
         };
 
         let mut state = self.state.write();
-        for device in &mut fresh {
-            device.name = state.names.get(&device.id).cloned();
-        }
+        state.name(&mut fresh);
         if state.connected != connected {
             state.connected = connected;
             state.publish(DeviceUpdateKind::Connection { connected });
@@ -223,6 +218,12 @@ impl Hub {
 }
 
 impl HubState {
+    fn name(&self, devices: &mut [DeviceState]) {
+        for device in devices {
+            device.name = self.names.get(&device.id).cloned();
+        }
+    }
+
     fn sorted_devices(&self) -> Vec<DeviceState> {
         let mut devices: Vec<_> = self.devices.values().cloned().collect();
         devices.sort_by_key(|device| device.id);

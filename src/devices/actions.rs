@@ -34,53 +34,37 @@ const COLOR_TRANSITION: Duration = Duration::ZERO;
 // `AcceptedCommandList`. Without the list, by the attributes that come with
 // the command's cluster feature, like the optional state fields.
 pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: ActionKind) -> bool {
-    let has_cover = has::<window_covering::OperationalStatus>(node, endpoint_id);
+    use window_covering::OperationalStatus as Cover;
+
     match action {
-        ActionKind::On => accepts::<On>(node, endpoint_id, has::<on_off::OnOff>(node, endpoint_id)),
-        ActionKind::Off => {
-            accepts::<Off>(node, endpoint_id, has::<on_off::OnOff>(node, endpoint_id))
+        ActionKind::On => accepts::<On, on_off::OnOff>(node, endpoint_id),
+        ActionKind::Off => accepts::<Off, on_off::OnOff>(node, endpoint_id),
+        ActionKind::Toggle => accepts::<Toggle, on_off::OnOff>(node, endpoint_id),
+        ActionKind::SetBrightness => {
+            accepts::<MoveToLevelWithOnOff, level_control::CurrentLevel>(node, endpoint_id)
         }
-        ActionKind::Toggle => {
-            accepts::<Toggle>(node, endpoint_id, has::<on_off::OnOff>(node, endpoint_id))
+        ActionKind::SetColorTemperature => accepts::<
+            MoveToColorTemperature,
+            color_control::ColorTemperatureMireds,
+        >(node, endpoint_id),
+        ActionKind::SetColorHs => {
+            accepts::<MoveToHueAndSaturation, color_control::CurrentHue>(node, endpoint_id)
         }
-        ActionKind::SetBrightness => accepts::<MoveToLevelWithOnOff>(
-            node,
-            endpoint_id,
-            has::<level_control::CurrentLevel>(node, endpoint_id),
-        ),
-        ActionKind::SetColorTemperature => accepts::<MoveToColorTemperature>(
-            node,
-            endpoint_id,
-            has::<color_control::ColorTemperatureMireds>(node, endpoint_id),
-        ),
-        ActionKind::SetColorHs => accepts::<MoveToHueAndSaturation>(
-            node,
-            endpoint_id,
-            has::<color_control::CurrentHue>(node, endpoint_id),
-        ),
-        ActionKind::SetColorXy => accepts::<MoveToColor>(
-            node,
-            endpoint_id,
-            has::<color_control::CurrentX>(node, endpoint_id),
-        ),
-        ActionKind::Identify => accepts::<Identify>(
-            node,
-            endpoint_id,
-            has::<identify::IdentifyTime>(node, endpoint_id),
-        ),
-        ActionKind::Open => accepts::<UpOrOpen>(node, endpoint_id, has_cover),
-        ActionKind::Close => accepts::<DownOrClose>(node, endpoint_id, has_cover),
-        ActionKind::Stop => accepts::<StopMotion>(node, endpoint_id, has_cover),
-        ActionKind::SetPosition => accepts::<GoToLiftPercentage>(
-            node,
-            endpoint_id,
-            has::<window_covering::CurrentPositionLiftPercent100ths>(node, endpoint_id),
-        ),
-        ActionKind::SetTilt => accepts::<GoToTiltPercentage>(
-            node,
-            endpoint_id,
-            has::<window_covering::CurrentPositionTiltPercent100ths>(node, endpoint_id),
-        ),
+        ActionKind::SetColorXy => {
+            accepts::<MoveToColor, color_control::CurrentX>(node, endpoint_id)
+        }
+        ActionKind::Identify => accepts::<Identify, identify::IdentifyTime>(node, endpoint_id),
+        ActionKind::Open => accepts::<UpOrOpen, Cover>(node, endpoint_id),
+        ActionKind::Close => accepts::<DownOrClose, Cover>(node, endpoint_id),
+        ActionKind::Stop => accepts::<StopMotion, Cover>(node, endpoint_id),
+        ActionKind::SetPosition => accepts::<
+            GoToLiftPercentage,
+            window_covering::CurrentPositionLiftPercent100ths,
+        >(node, endpoint_id),
+        ActionKind::SetTilt => accepts::<
+            GoToTiltPercentage,
+            window_covering::CurrentPositionTiltPercent100ths,
+        >(node, endpoint_id),
         // Attributes, written: no command list to check.
         ActionKind::SetMode => has::<thermostat::SystemMode>(node, endpoint_id),
         ActionKind::SetHeatingSetpoint => {
@@ -93,16 +77,21 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
     }
 }
 
-fn accepts<C: ClusterCommand>(node: &MatterNode, endpoint_id: EndpointId, fallback: bool) -> bool {
+// Whether the endpoint accepts `C`, or, without a usable command list,
+// reports `A`.
+fn accepts<C: ClusterCommand, A: ClusterAttribute>(
+    node: &MatterNode,
+    endpoint_id: EndpointId,
+) -> bool {
     match node.accepts::<C>(endpoint_id) {
-        Ok(accepted) => accepted.unwrap_or(fallback),
+        Ok(accepted) => accepted.unwrap_or_else(|| has::<A>(node, endpoint_id)),
         Err(e) => {
             warn!(
                 "node {} endpoint {endpoint_id}: unexpected AcceptedCommandList for cluster {}: {e}",
                 node.node_id,
                 C::CLUSTER_ID
             );
-            fallback
+            has::<A>(node, endpoint_id)
         }
     }
 }
