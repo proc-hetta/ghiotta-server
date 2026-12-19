@@ -9,7 +9,7 @@ use crate::matter::cache::NodeUpdateKind;
 use crate::matter::protocol::{MatterEvent, NodeId};
 use crate::models::preset::delete_node_from_presets;
 use crate::models::smart_device::delete_node_names;
-use crate::{ApiResult, PgPool};
+use crate::{API_PREFIX, ApiResult, PgPool};
 
 // Forgets a removed node: its names and its devices in the presets, deleting
 // the presets left empty, in the database and then the hub. Returns how many
@@ -33,8 +33,10 @@ pub(crate) async fn forget_node(
 }
 
 // Forgets the nodes matterjs-server reports removed, also those removed
-// without our API (e.g. from its dashboard). Removals while we are
-// disconnected, or in updates we fell behind on, go unnoticed.
+// without our API (e.g. from its dashboard). Removals while we were
+// disconnected, or in updates we fell behind on, are only logged: a
+// matterjs-server started with empty or other storage would otherwise lose
+// every name and preset.
 pub(crate) async fn forget_removed_nodes(
     matter: MatterClient,
     db_pool: PgPool,
@@ -48,19 +50,36 @@ pub(crate) async fn forget_removed_nodes(
             update = updates.recv() => update,
         };
         match update {
-            Ok(update) => {
-                if let NodeUpdateKind::Event(MatterEvent::NodeRemoved(node_id)) = update.kind {
+            Ok(update) => match update.kind {
+                NodeUpdateKind::Event(MatterEvent::NodeRemoved(node_id)) => {
                     match forget_node(&db_pool, &devices, node_id).await {
                         Ok(0) => {}
                         Ok(_) => info!("Forgot node {node_id}, removed from matterjs-server"),
                         Err(e) => warn!("Couldn't forget removed node {node_id}: {e}"),
                     }
                 }
-            }
-            Err(RecvError::Lagged(skipped)) => {
-                warn!("Missed {skipped} node updates; removed nodes among them aren't forgotten");
-            }
+                NodeUpdateKind::Resynced => warn_unknown_nodes(&matter, &devices),
+                NodeUpdateKind::Event(_) => {}
+            },
+            Err(RecvError::Lagged(_)) => warn_unknown_nodes(&matter, &devices),
             Err(RecvError::Closed) => return,
         }
+    }
+}
+
+// Nodes we keep names or presets for that matterjs-server doesn't know.
+fn warn_unknown_nodes(matter: &MatterClient, devices: &Devices) {
+    let known = matter.nodes();
+    let unknown: Vec<String> = devices
+        .remembered_nodes()
+        .into_iter()
+        .filter(|node_id| !known.contains_key(node_id))
+        .map(|node_id| node_id.to_string())
+        .collect();
+    if !unknown.is_empty() {
+        warn!(
+            "matterjs-server doesn't know nodes {}, which still have names or presets;              if they were removed, forget them with DELETE {API_PREFIX}/matter/nodes/{{node_id}}",
+            unknown.join(", ")
+        );
     }
 }

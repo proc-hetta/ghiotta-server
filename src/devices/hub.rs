@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -142,6 +142,16 @@ impl Hub {
                 state.publish(DeviceUpdateKind::Preset { preset });
             }
         }
+    }
+
+    pub(super) fn remembered_nodes(&self) -> BTreeSet<NodeId> {
+        let state = self.state.read();
+        let named = state.names.keys().map(|id| id.node_id);
+        let in_presets = state
+            .presets
+            .values()
+            .flat_map(|preset| preset.devices.iter().map(|entry| entry.id.node_id));
+        named.chain(in_presets).collect()
     }
 
     pub(super) async fn lock_presets(&self) -> MutexGuard<'_, ()> {

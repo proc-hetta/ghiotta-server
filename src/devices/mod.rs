@@ -521,6 +521,12 @@ impl Devices {
         self.hub.forget_node(node_id);
     }
 
+    // The nodes that have names or devices in presets.
+    #[must_use]
+    pub fn remembered_nodes(&self) -> BTreeSet<NodeId> {
+        self.hub.remembered_nodes()
+    }
+
     #[must_use]
     pub fn presets(&self) -> Vec<Preset> {
         self.hub.presets()
