@@ -5,22 +5,23 @@ pub mod project;
 mod units;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use futures::future::join_all;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeFromStr, SerializeDisplay};
 use strum::{EnumDiscriminants, EnumIter};
-use tokio::sync::broadcast;
+use tokio::sync::{MutexGuard, broadcast};
 use tokio_util::sync::CancellationToken;
 
-use crate::devices::preset::Preset;
+use crate::devices::preset::{Preset, PresetEntry, PresetState};
 use crate::matter::MatterClient;
 use crate::matter::error::MatterError;
-use crate::matter::protocol::{EndpointId, MatterNode, NodeId};
+use crate::matter::protocol::{EndpointId, ErrorCode, MatterNode, NodeId, Status};
 
 // One controllable thing: a Matter endpoint. Written "node:endpoint", e.g. "5:1".
 #[derive(
@@ -159,6 +160,8 @@ pub enum DeviceError {
     NotFound(DeviceId),
     #[error("preset {0} not found")]
     PresetNotFound(i32),
+    #[error("device {0} is offline")]
+    Offline(DeviceId),
     #[error("the device doesn't support {0:?}")]
     Unsupported(ActionKind),
     #[error("invalid value: {0}")]
@@ -193,6 +196,61 @@ pub enum DeviceUpdateKind {
     Connection { connected: bool },
     PresetChanged(Preset),
     PresetRemoved(i32),
+}
+
+// What went wrong with a device, for responses that report several devices'
+// outcomes at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceErrorKind {
+    NotFound,
+    // Unreachable, not ready, or matterjs-server is disconnected.
+    Offline,
+    Unsupported,
+    InvalidValue,
+    Busy,
+    // No answer in time.
+    Timeout,
+    Failed,
+}
+
+impl DeviceError {
+    #[must_use]
+    pub fn kind(&self) -> DeviceErrorKind {
+        match self {
+            Self::NotFound(_) | Self::PresetNotFound(_) => DeviceErrorKind::NotFound,
+            Self::Offline(_) => DeviceErrorKind::Offline,
+            Self::Unsupported(_) => DeviceErrorKind::Unsupported,
+            Self::InvalidValue(_) => DeviceErrorKind::InvalidValue,
+            Self::Unavailable => DeviceErrorKind::Failed,
+            Self::Matter(e) => matter_error_kind(e),
+        }
+    }
+}
+
+fn matter_error_kind(e: &MatterError) -> DeviceErrorKind {
+    let by_status = |status: Status| match status {
+        Status::UnsupportedCommand | Status::UnsupportedCluster | Status::UnsupportedEndpoint => {
+            Some(DeviceErrorKind::Unsupported)
+        }
+        Status::ConstraintError => Some(DeviceErrorKind::InvalidValue),
+        Status::Busy => Some(DeviceErrorKind::Busy),
+        Status::Timeout => Some(DeviceErrorKind::Timeout),
+        _ => None,
+    };
+    match e {
+        MatterError::Disconnected => DeviceErrorKind::Offline,
+        MatterError::Timeout => DeviceErrorKind::Timeout,
+        MatterError::Status { status, .. } => by_status(*status).unwrap_or(DeviceErrorKind::Failed),
+        MatterError::Server { code, status, .. } => {
+            status.and_then(by_status).unwrap_or(match code {
+                ErrorCode::NodeNotReady | ErrorCode::NodeNotResolving => DeviceErrorKind::Offline,
+                ErrorCode::NodeNotExists => DeviceErrorKind::NotFound,
+                _ => DeviceErrorKind::Failed,
+            })
+        }
+        MatterError::Protocol(_) => DeviceErrorKind::Failed,
+    }
 }
 
 // What routes use to reach devices: a cheap `Clone` handle to the device hub,
@@ -247,6 +305,49 @@ impl Devices {
     /// Returns [`DeviceError::PresetNotFound`] if no preset has this id.
     pub fn preset(&self, id: i32) -> Result<Preset, DeviceError> {
         self.hub.preset(id).ok_or(DeviceError::PresetNotFound(id))
+    }
+
+    // Held while a preset change is saved and then recorded here, so
+    // concurrent changes reach the hub in the order they were saved. Removing
+    // a node holds it too, as it changes presets.
+    pub async fn lock_presets(&self) -> MutexGuard<'_, ()> {
+        self.hub.lock_presets().await
+    }
+
+    // The current state of the devices, to save in a preset; each device
+    // once, sorted.
+    /// # Errors
+    ///
+    /// [`DeviceError::NotFound`] for an unknown device,
+    /// [`DeviceError::Offline`] for one whose state may be stale.
+    pub fn freeze(&self, ids: &[DeviceId]) -> Result<Vec<PresetEntry>, DeviceError> {
+        let ids: BTreeSet<DeviceId> = ids.iter().copied().collect();
+        ids.into_iter()
+            .map(|id| {
+                let device = self.get(id)?;
+                if !device.online {
+                    return Err(DeviceError::Offline(id));
+                }
+                Ok(PresetEntry {
+                    id,
+                    state: PresetState::freeze(&device),
+                })
+            })
+            .collect()
+    }
+
+    // Restores every device of the preset at once; each device's actions go
+    // in order and stop at the first failure.
+    pub async fn apply(&self, preset: &Preset) -> Vec<(DeviceId, Result<(), DeviceError>)> {
+        join_all(preset.devices.iter().map(|entry| async move {
+            for action in entry.state.actions() {
+                if let Err(e) = self.perform(entry.id, action).await {
+                    return (entry.id, Err(e));
+                }
+            }
+            (entry.id, Ok(()))
+        }))
+        .await
     }
 
     // Records a created or changed preset, after it is saved.

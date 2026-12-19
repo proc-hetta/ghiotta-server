@@ -3,8 +3,8 @@ use std::mem;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
-use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Mutex, MutexGuard, broadcast};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -27,6 +27,7 @@ const UPDATES_CAPACITY: usize = 1024;
 // "everything up to `seq`", as in the node cache.
 pub(super) struct Hub {
     state: RwLock<HubState>,
+    preset_writes: Mutex<()>,
 }
 
 struct HubState {
@@ -62,6 +63,7 @@ impl Hub {
                     .collect(),
                 updates: Some(broadcast::channel(UPDATES_CAPACITY).0),
             }),
+            preset_writes: Mutex::new(()),
         });
         tokio::spawn(run(Arc::clone(&hub), matter, shutdown));
         hub
@@ -140,6 +142,10 @@ impl Hub {
             state.presets.insert(preset.id, preset.clone());
             state.publish(DeviceUpdateKind::PresetChanged(preset));
         }
+    }
+
+    pub(super) async fn lock_presets(&self) -> MutexGuard<'_, ()> {
+        self.preset_writes.lock().await
     }
 
     pub(super) fn presets(&self) -> Vec<Preset> {

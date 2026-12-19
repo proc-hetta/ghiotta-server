@@ -23,6 +23,7 @@ use crate::matter::commissioning::{
 };
 use crate::matter::protocol::{MatterNode, NodeId, ServerInfo};
 use crate::matter::{ConnectionStatus, MatterClient};
+use crate::models::preset::delete_node_from_presets;
 use crate::models::smart_device::{SmartDevice, delete_node_names, save_names};
 use crate::{ApiResult, AppConfig, AppState};
 
@@ -263,7 +264,8 @@ pub async fn commission(
     ))
 }
 
-// Decommissions the node (it leaves our fabric) and forgets its names.
+// Decommissions the node (it leaves our fabric), forgets its names and
+// takes its devices out of the presets.
 #[api_route(DELETE "/nodes/{node_id}" with AppState)]
 pub async fn remove_node(
     node_id: u64,
@@ -277,7 +279,9 @@ pub async fn remove_node(
     matter
         .call_with_timeout(&RemoveNode { node_id }, config.matter_commission_timeout)
         .await?;
+    let _lock = devices.lock_presets().await;
     delete_node_names(&mut db, node_id).await?;
+    delete_node_from_presets(&mut db, node_id).await?;
     devices.forget_node(node_id);
     Ok(NoContent)
 }

@@ -36,9 +36,11 @@ impl IntoResponse for ApiError {
             }
             Self::Diesel(e) if is_database_failure(e) => StatusCode::BAD_GATEWAY,
             Self::Diesel(_) | Self::PoolError(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Device(DeviceError::Unsupported(_) | DeviceError::InvalidValue(_)) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Self::Device(
+                DeviceError::Unsupported(_)
+                | DeviceError::InvalidValue(_)
+                | DeviceError::Offline(_),
+            ) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Device(DeviceError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Matter(e) | Self::Device(DeviceError::Matter(e)) => matter_error_status(e),
         };
