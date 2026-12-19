@@ -6,26 +6,24 @@ use axum_valid::Valid;
 use diesel::{QueryDsl, SelectableHelper};
 use diesel_async::RunQueryDsl;
 
-use crate::errors::ApiError;
 use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSession};
 use crate::models::authorized_device::{
     AuthorizedDevice, NewAuthorizedDevice, PatchAuthorizedDevice,
 };
 use crate::responses::Created;
 use crate::schema::authorized_devices;
-use crate::{ApiResult, AppState};
+use crate::{API_PREFIX, ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_authorized_devices(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<Vec<AuthorizedDevice>>> {
-    authorized_devices::table
+    let authorized_devices = authorized_devices::table
         .select(AuthorizedDevice::as_select())
         .load(&mut db)
-        .await
-        .map(Json)
-        .map_err(ApiError::from)
+        .await?;
+    Ok(Json(authorized_devices))
 }
 
 #[api_route(POST "/" with AppState)]
@@ -39,11 +37,8 @@ pub async fn create_authorized_device(
         .returning(AuthorizedDevice::as_select())
         .get_result(&mut db)
         .await?;
-    Ok(Created::new(format!(
-        "/api/v1/authorized-devices/{}",
-        authorized_device.id
-    ))
-    .body(Json(authorized_device)))
+    let location = format!("{API_PREFIX}/authorized-devices/{}", authorized_device.id);
+    Ok(Created::new(location).body(Json(authorized_device)))
 }
 
 #[api_route(GET "/{id}" with AppState)]
@@ -52,13 +47,12 @@ pub async fn get_authorized_device(
     _: TokenSession<AdminToken>,
     mut db: PgConnection,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    authorized_devices::table
+    let authorized_device = authorized_devices::table
         .find(id)
         .select(AuthorizedDevice::as_select())
         .get_result(&mut db)
-        .await
-        .map(Json)
-        .map_err(ApiError::from)
+        .await?;
+    Ok(Json(authorized_device))
 }
 
 #[api_route(PATCH "/{id}" with AppState)]
@@ -68,13 +62,12 @@ pub async fn update_authorized_device(
     mut db: PgConnection,
     Valid(Json(authorized_device)): Valid<Json<PatchAuthorizedDevice>>,
 ) -> ApiResult<Json<AuthorizedDevice>> {
-    diesel::update(authorized_devices::table.find(id))
+    let authorized_device = diesel::update(authorized_devices::table.find(id))
         .set(authorized_device)
         .returning(AuthorizedDevice::as_select())
         .get_result(&mut db)
-        .await
-        .map(Json)
-        .map_err(ApiError::from)
+        .await?;
+    Ok(Json(authorized_device))
 }
 
 #[api_route(DELETE "/{id}" with AppState)]
@@ -85,9 +78,8 @@ pub async fn delete_authorized_device(
 ) -> ApiResult<NoContent> {
     diesel::delete(authorized_devices::table.find(id))
         .execute(&mut db)
-        .await
-        .map(|_| NoContent)
-        .map_err(ApiError::from)
+        .await?;
+    Ok(NoContent)
 }
 
 #[api_route(GET "/self" with AppState)]

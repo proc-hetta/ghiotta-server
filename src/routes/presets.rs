@@ -15,7 +15,7 @@ use crate::extractors::{AdminToken, AuthorizedDeviceToken, PgConnection, TokenSe
 use crate::models::preset::{create_preset, delete_preset, load_preset, update_preset};
 use crate::responses::Created;
 use crate::routes::NAME_MAX_LEN;
-use crate::{ApiResult, AppState};
+use crate::{API_PREFIX, ApiResult, AppState};
 
 #[api_route(GET "/" with AppState)]
 pub async fn get_presets(
@@ -56,7 +56,7 @@ pub async fn create(
     let id = create_preset(&mut db, &request.name, &entries).await?;
     let preset = load_preset(&mut db, id).await?;
     devices.set_preset(preset.clone());
-    Ok(Created::new(format!("/api/v1/presets/{id}")).body(Json(preset)))
+    Ok(Created::new(format!("{API_PREFIX}/presets/{id}")).body(Json(preset)))
 }
 
 #[derive(Clone, Debug, Deserialize, Validate, JsonSchema)]

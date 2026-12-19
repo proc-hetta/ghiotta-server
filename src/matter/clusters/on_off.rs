@@ -4,7 +4,7 @@ use bitflags::bitflags;
 use num_enum::{FromPrimitive, IntoPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::matter::clusters::{ClusterCommand, attribute, tenths};
+use crate::matter::clusters::{attribute, command, numeric_bitmap, tenths};
 
 pub const CLUSTER_ID: u32 = 0x0006;
 
@@ -29,11 +29,7 @@ bitflags! {
     }
 }
 
-impl From<OnOffControlBitmap> for u8 {
-    fn from(bitmap: OnOffControlBitmap) -> Self {
-        bitmap.bits()
-    }
-}
+numeric_bitmap!(OnOffControlBitmap);
 
 attribute!(OnOff, 0x0000, bool);
 // `None` restores the state before the power loss.
@@ -42,32 +38,17 @@ attribute!(StartUpOnOff, 0x4003, Option<StartUpOnOffEnum>, writable);
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Off {}
 
-impl ClusterCommand for Off {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x00;
-    const NAME: &'static str = "off";
-    type Response = ();
-}
+command!(Off, 0x00, "off");
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct On {}
 
-impl ClusterCommand for On {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x01;
-    const NAME: &'static str = "on";
-    type Response = ();
-}
+command!(On, 0x01, "on");
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Toggle {}
 
-impl ClusterCommand for Toggle {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x02;
-    const NAME: &'static str = "toggle";
-    type Response = ();
-}
+command!(Toggle, 0x02, "toggle");
 
 // Times are sent in tenths of a second, at most 6553.4 s.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -80,9 +61,4 @@ pub struct OnWithTimedOff {
     pub off_wait_time: Duration,
 }
 
-impl ClusterCommand for OnWithTimedOff {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x42;
-    const NAME: &'static str = "onWithTimedOff";
-    type Response = ();
-}
+command!(OnWithTimedOff, 0x42, "onWithTimedOff");

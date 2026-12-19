@@ -4,7 +4,7 @@ use bitflags::bitflags;
 use num_enum::{FromPrimitive, IntoPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::matter::clusters::{ClusterCommand, attribute, tenths};
+use crate::matter::clusters::{attribute, command, numeric_bitmap, tenths};
 
 pub const CLUSTER_ID: u32 = 0x0300;
 
@@ -29,11 +29,7 @@ bitflags! {
     }
 }
 
-impl From<OptionsBitmap> for u8 {
-    fn from(bitmap: OptionsBitmap) -> Self {
-        bitmap.bits()
-    }
-}
+numeric_bitmap!(OptionsBitmap);
 
 // Hue and saturation 0–254; x and y are CIE 1931 values × 65536.
 attribute!(CurrentHue, 0x0000, u8);
@@ -58,12 +54,7 @@ pub struct MoveToColorTemperature {
     pub options_override: OptionsBitmap,
 }
 
-impl ClusterCommand for MoveToColorTemperature {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x0A;
-    const NAME: &'static str = "moveToColorTemperature";
-    type Response = ();
-}
+command!(MoveToColorTemperature, 0x0A, "moveToColorTemperature");
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,12 +67,7 @@ pub struct MoveToColor {
     pub options_override: OptionsBitmap,
 }
 
-impl ClusterCommand for MoveToColor {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x07;
-    const NAME: &'static str = "moveToColor";
-    type Response = ();
-}
+command!(MoveToColor, 0x07, "moveToColor");
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,9 +80,4 @@ pub struct MoveToHueAndSaturation {
     pub options_override: OptionsBitmap,
 }
 
-impl ClusterCommand for MoveToHueAndSaturation {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x06;
-    const NAME: &'static str = "moveToHueAndSaturation";
-    type Response = ();
-}
+command!(MoveToHueAndSaturation, 0x06, "moveToHueAndSaturation");

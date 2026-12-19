@@ -1,6 +1,8 @@
+use bitflags::bitflags;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use crate::matter::clusters::numeric_bitmap;
 use crate::matter::protocol::{MatterNode, NodeId, WsCommand};
 
 // A QR payload ("MT:…") or an 11/21-digit manual pairing code. Without
@@ -88,17 +90,28 @@ pub enum OnboardingPayload {
     Manual {},
 }
 
+bitflags! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(from = "u8")]
+    pub struct DiscoveryCapabilitiesBitmap: u8 {
+        const SOFT_AP = 1 << 0;
+        const BLE = 1 << 1;
+        const ON_IP_NETWORK = 1 << 2;
+    }
+}
+
+numeric_bitmap!(DiscoveryCapabilitiesBitmap);
+
 #[derive(Debug, Deserialize)]
 pub struct QrPayload {
-    pub discovery_capabilities: u8,
+    pub discovery_capabilities: DiscoveryCapabilitiesBitmap,
 }
 
 impl QrPayload {
-    const BLE: u8 = 1 << 1;
-
     #[must_use]
     pub fn advertises_ble(&self) -> bool {
-        self.discovery_capabilities & Self::BLE != 0
+        self.discovery_capabilities
+            .contains(DiscoveryCapabilitiesBitmap::BLE)
     }
 }
 

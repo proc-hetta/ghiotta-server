@@ -68,6 +68,42 @@ macro_rules! attribute {
 
 use attribute;
 
+// Declares a status-only command of the cluster whose `CLUSTER_ID` is in
+// scope: `command!(Name, id, "matterJsName")`. The struct is the payload.
+macro_rules! command {
+    ($name:ident, $id:expr, $js_name:literal) => {
+        impl $crate::matter::clusters::ClusterCommand for $name {
+            const CLUSTER_ID: u32 = CLUSTER_ID;
+            const COMMAND_ID: u32 = $id;
+            const NAME: &'static str = $js_name;
+            type Response = ();
+        }
+    };
+}
+
+use command;
+
+// A `bitflags` bitmap goes over the wire as its number, so it converts to and
+// from `u8` for `#[serde(from = "u8", into = "u8")]`; bitflags' own serde
+// support writes the flag names instead.
+macro_rules! numeric_bitmap {
+    ($name:ident) => {
+        impl From<$name> for u8 {
+            fn from(bitmap: $name) -> Self {
+                bitmap.bits()
+            }
+        }
+
+        impl From<u8> for $name {
+            fn from(bits: u8) -> Self {
+                Self::from_bits_retain(bits)
+            }
+        }
+    };
+}
+
+pub(crate) use numeric_bitmap;
+
 // Matter times on the wire. Rounded to the nearest unit and capped: 0xFFFF is
 // the "null" value of nullable 16-bit fields, so tenths stop at 0xFFFE.
 const MAX_TENTHS: u128 = 0xFFFE;

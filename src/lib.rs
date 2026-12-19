@@ -8,6 +8,8 @@ mod routes;
 pub mod schema;
 
 use std::any::Any;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use aide::axum::ApiRouter;
@@ -31,8 +33,6 @@ use futures::FutureExt;
 use http::StatusCode;
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
-use std::net::SocketAddr;
-use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -45,6 +45,8 @@ use crate::matter::MatterClient;
 use crate::models::preset::load_presets;
 use crate::models::smart_device::load_names;
 
+// Where the API routes are mounted.
+pub const API_PREFIX: &str = "/api/v1";
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 pub type PgPool = Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -200,7 +202,7 @@ pub async fn make_server(
         shutdown,
     };
 
-    let router = finish_router(ApiRouter::new().nest("/api/v1", routes::router()), state);
+    let router = finish_router(ApiRouter::new().nest(API_PREFIX, routes::router()), state);
 
     Ok(router.into_make_service_with_connect_info::<SocketAddr>())
 }

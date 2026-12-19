@@ -1,7 +1,7 @@
 use num_enum::FromPrimitive;
 use serde::{Deserialize, Serialize};
 
-use crate::matter::clusters::{ClusterCommand, attribute};
+use crate::matter::clusters::{attribute, command};
 
 pub const CLUSTER_ID: u32 = 0x0102;
 
@@ -37,32 +37,17 @@ attribute!(CurrentPositionTiltPercent100ths, 0x000F, Option<u16>);
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct UpOrOpen {}
 
-impl ClusterCommand for UpOrOpen {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x00;
-    const NAME: &'static str = "upOrOpen";
-    type Response = ();
-}
+command!(UpOrOpen, 0x00, "upOrOpen");
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct DownOrClose {}
 
-impl ClusterCommand for DownOrClose {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x01;
-    const NAME: &'static str = "downOrClose";
-    type Response = ();
-}
+command!(DownOrClose, 0x01, "downOrClose");
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct StopMotion {}
 
-impl ClusterCommand for StopMotion {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x02;
-    const NAME: &'static str = "stopMotion";
-    type Response = ();
-}
+command!(StopMotion, 0x02, "stopMotion");
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,12 +55,7 @@ pub struct GoToLiftPercentage {
     pub lift_percent100ths_value: u16,
 }
 
-impl ClusterCommand for GoToLiftPercentage {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x05;
-    const NAME: &'static str = "goToLiftPercentage";
-    type Response = ();
-}
+command!(GoToLiftPercentage, 0x05, "goToLiftPercentage");
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,9 +63,4 @@ pub struct GoToTiltPercentage {
     pub tilt_percent100ths_value: u16,
 }
 
-impl ClusterCommand for GoToTiltPercentage {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x08;
-    const NAME: &'static str = "goToTiltPercentage";
-    type Response = ();
-}
+command!(GoToTiltPercentage, 0x08, "goToTiltPercentage");

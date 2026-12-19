@@ -3,7 +3,7 @@ use std::time::Duration;
 use bitflags::bitflags;
 use serde::Serialize;
 
-use crate::matter::clusters::{ClusterCommand, attribute, optional_tenths};
+use crate::matter::clusters::{attribute, command, numeric_bitmap, optional_tenths};
 
 pub const CLUSTER_ID: u32 = 0x0008;
 
@@ -16,11 +16,7 @@ bitflags! {
     }
 }
 
-impl From<OptionsBitmap> for u8 {
-    fn from(bitmap: OptionsBitmap) -> Self {
-        bitmap.bits()
-    }
-}
+numeric_bitmap!(OptionsBitmap);
 
 // Levels are 0–254, between `MinLevel` and `MaxLevel`.
 attribute!(CurrentLevel, 0x0000, Option<u8>);
@@ -40,12 +36,7 @@ pub struct MoveToLevel {
     pub options_override: OptionsBitmap,
 }
 
-impl ClusterCommand for MoveToLevel {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x00;
-    const NAME: &'static str = "moveToLevel";
-    type Response = ();
-}
+command!(MoveToLevel, 0x00, "moveToLevel");
 
 // Same as `MoveToLevel`, and also switches the device on (level > min) or
 // off (level = min).
@@ -59,9 +50,4 @@ pub struct MoveToLevelWithOnOff {
     pub options_override: OptionsBitmap,
 }
 
-impl ClusterCommand for MoveToLevelWithOnOff {
-    const CLUSTER_ID: u32 = CLUSTER_ID;
-    const COMMAND_ID: u32 = 0x04;
-    const NAME: &'static str = "moveToLevelWithOnOff";
-    type Response = ();
-}
+command!(MoveToLevelWithOnOff, 0x04, "moveToLevelWithOnOff");
