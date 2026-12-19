@@ -32,6 +32,9 @@ bitflags! {
 numeric_bitmap!(OnOffControlBitmap);
 
 attribute!(OnOff, 0x0000, bool);
+// Tenths of a second left before an `OnWithTimedOff` switches off; comes with
+// the Lighting feature.
+attribute!(OnTime, 0x4001, u16);
 // `None` restores the state before the power loss.
 attribute!(StartUpOnOff, 0x4003, Option<StartUpOnOffEnum>, writable);
 

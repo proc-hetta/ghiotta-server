@@ -98,6 +98,8 @@ pub struct DeviceState {
     pub online: bool,
     // Lights and relays.
     pub on: Option<bool>,
+    // What the device does when power comes back.
+    pub power_on_behavior: Option<PowerOnBehavior>,
     // 1–100 %.
     pub brightness: Option<Option<u8>>,
     pub color_temperature: Option<ColorTemperature>,
@@ -163,6 +165,32 @@ pub enum ThermostatMode {
     FanOnly = 7,
     Dry = 8,
     Sleep = 9,
+}
+
+// Matter's `StartUpOnOff`; `previous` is its `null`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerOnBehavior {
+    Off,
+    On,
+    Toggle,
+    // The state before the power went off.
+    Previous,
+}
+
+// Matter's Identify effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentifyEffect {
+    Blink,
+    Breathe,
+    // Confirms an action, e.g. a green flash.
+    Okay,
+    ChannelChange,
+    // Ends the current effect after its current cycle.
+    Finish,
+    // Ends the current effect at once.
+    Stop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -237,8 +265,23 @@ pub enum Action {
     On,
     Off,
     Toggle,
+    // Switches the device on, and off again after at least `seconds`.
+    OnFor {
+        #[schemars(range(min = 1, max = 6553))]
+        seconds: u16,
+    },
+    // One of `off`, `on`, `toggle`, `previous`.
+    SetPowerOnBehavior {
+        power_on_behavior: PowerOnBehavior,
+    },
     // Also switches the device on.
     SetBrightness {
+        #[schemars(range(min = 1, max = 100))]
+        brightness: u8,
+    },
+    // Doesn't switch the device on or off: a light that is off shows it when
+    // it next turns on.
+    SetBrightnessOnly {
         #[schemars(range(min = 1, max = 100))]
         brightness: u8,
     },
@@ -261,6 +304,10 @@ pub enum Action {
     // Zero stops identifying.
     Identify {
         seconds: u16,
+    },
+    // A visual effect, e.g. to find a light.
+    TriggerEffect {
+        effect: IdentifyEffect,
     },
     Open,
     Close,

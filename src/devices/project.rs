@@ -10,18 +10,19 @@ use crate::devices::units::{
     mireds_to_kelvin, open_percent,
 };
 use crate::devices::{
-    ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, FanMode, Setpoint,
-    ThermostatMode, ThermostatRunning,
+    ActionKind, Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, FanMode,
+    PowerOnBehavior, Setpoint, ThermostatMode, ThermostatRunning,
 };
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
 use crate::matter::clusters::fan_control::{self, FanModeSequenceEnum};
 use crate::matter::clusters::occupancy_sensing::{self, OccupancyBitmap};
+use crate::matter::clusters::on_off::{self, StartUpOnOffEnum};
 use crate::matter::clusters::thermostat::{
     self, ControlSequenceOfOperationEnum as Sequence, RelayStateBitmap,
 };
 use crate::matter::clusters::window_covering::{self, MovementStatus};
 use crate::matter::clusters::{
-    ClusterAttribute, boolean_state, descriptor, illuminance_measurement, level_control, on_off,
+    ClusterAttribute, boolean_state, descriptor, illuminance_measurement, level_control,
     power_source, pressure_measurement, relative_humidity_measurement, temperature_measurement,
 };
 use crate::matter::device_types::DeviceType;
@@ -65,6 +66,8 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         kind,
         online: connected && node.available,
         on: attribute::<on_off::OnOff>(node, endpoint_id),
+        power_on_behavior: attribute::<on_off::StartUpOnOff>(node, endpoint_id)
+            .and_then(power_on_behavior),
         brightness: reading::<level_control::CurrentLevel, _, _>(node, endpoint_id, |level| {
             level_to_percent(level, min_level, max_level)
         }),
@@ -298,6 +301,17 @@ where
         min: from_hundredths(min),
         max: from_hundredths(max),
     })
+}
+
+// `None` for a value we don't know.
+fn power_on_behavior(start_up: Option<StartUpOnOffEnum>) -> Option<PowerOnBehavior> {
+    match start_up {
+        None => Some(PowerOnBehavior::Previous),
+        Some(StartUpOnOffEnum::Off) => Some(PowerOnBehavior::Off),
+        Some(StartUpOnOffEnum::On) => Some(PowerOnBehavior::On),
+        Some(StartUpOnOffEnum::Toggle) => Some(PowerOnBehavior::Toggle),
+        Some(StartUpOnOffEnum::Other(_)) => None,
+    }
 }
 
 // Heating or cooling wins over the fan, which usually runs with them.

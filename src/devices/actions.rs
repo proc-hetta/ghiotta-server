@@ -9,15 +9,21 @@ use crate::devices::project::{
 use crate::devices::units::{
     celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level, to_254,
 };
-use crate::devices::{Action, ActionKind, DeviceError, FanMode, ThermostatMode};
+use crate::devices::{
+    Action, ActionKind, DeviceError, FanMode, IdentifyEffect, PowerOnBehavior, ThermostatMode,
+};
 use crate::matter::MatterClient;
 use crate::matter::clusters::color_control::{
     self, MoveToColor, MoveToColorTemperature, MoveToHueAndSaturation,
 };
 use crate::matter::clusters::fan_control::{self, FanModeEnum};
-use crate::matter::clusters::identify::{self, Identify};
-use crate::matter::clusters::level_control::{self, MoveToLevelWithOnOff};
-use crate::matter::clusters::on_off::{self, Off, On, Toggle};
+use crate::matter::clusters::identify::{
+    self, EffectIdentifierEnum, EffectVariantEnum, Identify, TriggerEffect,
+};
+use crate::matter::clusters::level_control::{self, MoveToLevel, MoveToLevelWithOnOff};
+use crate::matter::clusters::on_off::{
+    self, Off, On, OnOffControlBitmap, OnWithTimedOff, StartUpOnOffEnum, Toggle,
+};
 use crate::matter::clusters::thermostat::{self, SystemModeEnum};
 use crate::matter::clusters::window_covering::{
     self, DownOrClose, GoToLiftPercentage, GoToTiltPercentage, StopMotion, UpOrOpen,
@@ -29,6 +35,8 @@ use crate::matter::protocol::{EndpointId, MatterNode};
 const COLOR_OPTIONS: color_control::OptionsBitmap = color_control::OptionsBitmap::EXECUTE_IF_OFF;
 // Colour commands have no "device default" transition; change at once.
 const COLOR_TRANSITION: Duration = Duration::ZERO;
+// `OnWithTimedOff` counts tenths of a second up to 0xFFFE.
+const MAX_ON_SECONDS: u16 = 6553;
 
 // Whether the endpoint accepts the action's command, by its
 // `AcceptedCommandList`. Without the list, by the attributes that come with
@@ -40,8 +48,12 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
         ActionKind::On => accepts::<On, on_off::OnOff>(node, endpoint_id),
         ActionKind::Off => accepts::<Off, on_off::OnOff>(node, endpoint_id),
         ActionKind::Toggle => accepts::<Toggle, on_off::OnOff>(node, endpoint_id),
+        ActionKind::OnFor => accepts::<OnWithTimedOff, on_off::OnTime>(node, endpoint_id),
         ActionKind::SetBrightness => {
             accepts::<MoveToLevelWithOnOff, level_control::CurrentLevel>(node, endpoint_id)
+        }
+        ActionKind::SetBrightnessOnly => {
+            accepts::<MoveToLevel, level_control::CurrentLevel>(node, endpoint_id)
         }
         ActionKind::SetColorTemperature => accepts::<
             MoveToColorTemperature,
@@ -54,6 +66,8 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
             accepts::<MoveToColor, color_control::CurrentX>(node, endpoint_id)
         }
         ActionKind::Identify => accepts::<Identify, identify::IdentifyTime>(node, endpoint_id),
+        // Optional, with no attribute of its own: only if listed.
+        ActionKind::TriggerEffect => listed::<TriggerEffect>(node, endpoint_id).unwrap_or(false),
         ActionKind::Open => accepts::<UpOrOpen, Cover>(node, endpoint_id),
         ActionKind::Close => accepts::<DownOrClose, Cover>(node, endpoint_id),
         ActionKind::Stop => accepts::<StopMotion, Cover>(node, endpoint_id),
@@ -66,6 +80,7 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
             window_covering::CurrentPositionTiltPercent100ths,
         >(node, endpoint_id),
         // Attributes, written: no command list to check.
+        ActionKind::SetPowerOnBehavior => has::<on_off::StartUpOnOff>(node, endpoint_id),
         ActionKind::SetMode => has::<thermostat::SystemMode>(node, endpoint_id),
         ActionKind::SetHeatingSetpoint => {
             has::<thermostat::OccupiedHeatingSetpoint>(node, endpoint_id)
@@ -83,17 +98,22 @@ fn accepts<C: ClusterCommand, A: ClusterAttribute>(
     node: &MatterNode,
     endpoint_id: EndpointId,
 ) -> bool {
-    match node.accepts::<C>(endpoint_id) {
-        Ok(accepted) => accepted.unwrap_or_else(|| has::<A>(node, endpoint_id)),
-        Err(e) => {
+    listed::<C>(node, endpoint_id).unwrap_or_else(|| has::<A>(node, endpoint_id))
+}
+
+// Whether the endpoint's `AcceptedCommandList` has `C`; `None` without a
+// usable list (a malformed one is logged).
+fn listed<C: ClusterCommand>(node: &MatterNode, endpoint_id: EndpointId) -> Option<bool> {
+    node.accepts::<C>(endpoint_id)
+        .inspect_err(|e| {
             warn!(
                 "node {} endpoint {endpoint_id}: unexpected AcceptedCommandList for cluster {}: {e}",
                 node.node_id,
                 C::CLUSTER_ID
             );
-            has::<A>(node, endpoint_id)
-        }
-    }
+        })
+        .ok()
+        .flatten()
 }
 
 // Turns an action into the Matter command for the endpoint and sends it.
@@ -120,13 +140,37 @@ pub(super) async fn perform(
         Action::On => send.command(&On {}).await,
         Action::Off => send.command(&Off {}).await,
         Action::Toggle => send.command(&Toggle {}).await,
+        Action::OnFor { seconds } => {
+            check(
+                (1..=MAX_ON_SECONDS).contains(&seconds),
+                "seconds must be 1–6553",
+            )?;
+            send.command(&OnWithTimedOff {
+                on_off_control: OnOffControlBitmap::empty(),
+                on_time: Duration::from_secs(u64::from(seconds)),
+                off_wait_time: Duration::ZERO,
+            })
+            .await
+        }
+        Action::SetPowerOnBehavior { power_on_behavior } => {
+            send.write::<on_off::StartUpOnOff>(&start_up_on_off(power_on_behavior))
+                .await
+        }
         Action::SetBrightness { brightness } => send.brightness(brightness).await,
+        Action::SetBrightnessOnly { brightness } => send.brightness_only(brightness).await,
         Action::SetColorTemperature { kelvin } => send.color_temperature(kelvin).await,
         Action::SetColorHs { hue, saturation } => send.color_hs(hue, saturation).await,
         Action::SetColorXy { x, y } => send.color_xy(x, y).await,
         Action::Identify { seconds } => {
             send.command(&Identify {
                 identify_time: Duration::from_secs(u64::from(seconds)),
+            })
+            .await
+        }
+        Action::TriggerEffect { effect } => {
+            send.command(&TriggerEffect {
+                effect_identifier: effect_identifier(effect),
+                effect_variant: EffectVariantEnum::Default,
             })
             .await
         }
@@ -168,6 +212,26 @@ pub(super) async fn perform(
     }
 }
 
+fn start_up_on_off(behavior: PowerOnBehavior) -> Option<StartUpOnOffEnum> {
+    match behavior {
+        PowerOnBehavior::Off => Some(StartUpOnOffEnum::Off),
+        PowerOnBehavior::On => Some(StartUpOnOffEnum::On),
+        PowerOnBehavior::Toggle => Some(StartUpOnOffEnum::Toggle),
+        PowerOnBehavior::Previous => None,
+    }
+}
+
+fn effect_identifier(effect: IdentifyEffect) -> EffectIdentifierEnum {
+    match effect {
+        IdentifyEffect::Blink => EffectIdentifierEnum::Blink,
+        IdentifyEffect::Breathe => EffectIdentifierEnum::Breathe,
+        IdentifyEffect::Okay => EffectIdentifierEnum::Okay,
+        IdentifyEffect::ChannelChange => EffectIdentifierEnum::ChannelChange,
+        IdentifyEffect::Finish => EffectIdentifierEnum::FinishEffect,
+        IdentifyEffect::Stop => EffectIdentifierEnum::StopEffect,
+    }
+}
+
 fn check(valid: bool, message: &str) -> Result<(), DeviceError> {
     if valid {
         Ok(())
@@ -194,16 +258,33 @@ impl Sender<'_> {
     }
 
     async fn brightness(&self, brightness: u8) -> Result<(), DeviceError> {
-        check((1..=100).contains(&brightness), "brightness must be 1–100")?;
-        let (min, max) = level_range(self.node, self.endpoint_id);
         let no_options = level_control::OptionsBitmap::empty();
         self.command(&MoveToLevelWithOnOff {
-            level: percent_to_level(brightness, min, max),
+            level: self.level(brightness)?,
             transition_time: None,
             options_mask: no_options,
             options_override: no_options,
         })
         .await
+    }
+
+    // Applied while the device is off too, without switching it on.
+    async fn brightness_only(&self, brightness: u8) -> Result<(), DeviceError> {
+        let if_off = level_control::OptionsBitmap::EXECUTE_IF_OFF;
+        self.command(&MoveToLevel {
+            level: self.level(brightness)?,
+            transition_time: None,
+            options_mask: if_off,
+            options_override: if_off,
+        })
+        .await
+    }
+
+    // 1–100 % → the device's level.
+    fn level(&self, brightness: u8) -> Result<u8, DeviceError> {
+        check((1..=100).contains(&brightness), "brightness must be 1–100")?;
+        let (min, max) = level_range(self.node, self.endpoint_id);
+        Ok(percent_to_level(brightness, min, max))
     }
 
     // Clamped into the light's physical range, when it reports one.
