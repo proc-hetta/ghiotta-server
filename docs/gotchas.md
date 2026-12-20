@@ -110,7 +110,7 @@ does about it.
 | **Home Assistant sharing the same matterjs-server** may set the default fabric label first. | Pin it with `--default-fabric-label`. |
 | **mDNS doesn't cross Docker's bridge network.** A container can't announce itself on the LAN. | Discovery goes through the host's Avahi over the mounted D-Bus socket; the container stays on the bridge. |
 | **Root in the container is root on the host's system bus** once the socket is mounted. | Keep the image's non-root user: [Discovery § Host requirements](features/discovery.md#host-requirements). |
-| **AppArmor or SELinux can block D-Bus from a container** (Ubuntu, Fedora, RHEL; on Raspberry Pi OS it depends on the kernel). The log shows `Can't advertise over mDNS through Avahi`. | [Discovery § Host requirements](features/discovery.md#host-requirements). |
+| **AppArmor or SELinux can block D-Bus from a container** (Ubuntu, Fedora, RHEL; not Raspberry Pi OS, whose kernel has it off). The log shows `Can't advertise over mDNS through Avahi`. | [Discovery § Host requirements](features/discovery.md#host-requirements). |
 | **Two mDNS responders on one host** (systemd-resolved with `MulticastDNS=yes` next to Avahi). Avahi warns "Detected another IPv4 mDNS stack" and renames the host (`cobalt-5.local`). | [Discovery § Host requirements](features/discovery.md#host-requirements). |
 | **avahi-daemon installed but disabled** (Arch); ghiotta-server waits for it meanwhile. | [Discovery § Host requirements](features/discovery.md#host-requirements). |
 | **Avahi publishes on every interface**, Docker bridges and VPNs included. LAN clients still get only LAN addresses: answers are per interface. | Optional: [Discovery § Host requirements](features/discovery.md#host-requirements). |

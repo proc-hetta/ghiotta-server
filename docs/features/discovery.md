@@ -104,9 +104,11 @@ stateDiagram-v2
 | One mDNS responder | two responders on 5353 make mDNS unreliable | if systemd-resolved runs with `MulticastDNS=yes`, set it to `no` (or `resolve`) |
 | Optional: `allow-interfaces=<LAN interface>` in `avahi-daemon.conf` | keeps the service off Docker networks and VPNs | e.g. `allow-interfaces=eth0` |
 
-AppArmor (enabled on some Debian-based systems) and SELinux (Fedora, RHEL) may block the container's D-Bus calls.
-On such hosts check the log for `Can't advertise over mDNS through Avahi` after deploying; if it's denied, allow
-`dbus send` to `org.freedesktop.Avahi` in the container's AppArmor profile or SELinux policy, or turn discovery off.
+AppArmor (Ubuntu, some Debian-based systems) and SELinux (Fedora, RHEL) may block the container's D-Bus calls. The
+standard Raspberry Pi OS kernel has AppArmor off (checked on Raspberry Pi OS 13, kernel 6.18 `rpi-v8`, Avahi 0.8), so
+nothing is needed there. On other hosts check the log for `Can't advertise over mDNS through Avahi` after deploying;
+if it's denied, allow `dbus send` to `org.freedesktop.Avahi` in the container's AppArmor profile or SELinux policy, or
+turn discovery off.
 
 Without Avahi, or where the socket can't be mounted, set `GHIOTTA_MDNS_ENABLED=false`, or the log gets a warning at
 every retry (up to once a minute).
