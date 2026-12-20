@@ -106,8 +106,8 @@ Constants in the code (not configurable):
 | `KEEP_ALIVE` | 15 s | `routes/devices.rs` | SSE comment interval. |
 | `SHUTDOWN_GRACE_PERIOD` | 15 s | `shutdown.rs` | Time open connections get after a signal. |
 | `MIN_BACKOFF` / `MAX_BACKOFF` | 2 s / 60 s | `discovery/mod.rs` | Retry delay of the mDNS advertisement, doubling; reset once the service is established. |
-| `MAX_NAME_LEN` | 63 bytes | `discovery/mod.rs` | `GHIOTTA_MDNS_NAME`: one DNS label. |
-| `MAX_HOST_LEN` | 250 bytes | `discovery/mod.rs` | `GHIOTTA_MDNS_HOST`: a TXT string is 255 bytes with `host=`. |
+| `MAX_MDNS_NAME_LEN` | 63 bytes | `config.rs` | `GHIOTTA_MDNS_NAME`: one DNS label. |
+| `MAX_MDNS_HOST_LEN` | 250 bytes | `config.rs` | `GHIOTTA_MDNS_HOST`: a TXT string is 255 bytes with `host=`. |
 | pool wait / create timeout | 10 s | `server.rs` | Getting or opening a database connection. |
 | `NAME_MAX_LEN` | 64 | `routes/mod.rs` | Device and preset names. |
 | `COMMISSION_NAME_MAX_LEN` | 60 | `routes/mod.rs` | Leaves room for the " N" suffix of multi-device nodes. |

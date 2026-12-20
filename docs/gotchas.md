@@ -109,11 +109,11 @@ does about it.
 | **Without `GHIOTTA_LOG` only errors are logged.** | Set `GHIOTTA_LOG=info`. |
 | **Home Assistant sharing the same matterjs-server** may set the default fabric label first. | Pin it with `--default-fabric-label`. |
 | **mDNS doesn't cross Docker's bridge network.** A container can't announce itself on the LAN. | Discovery goes through the host's Avahi over the mounted D-Bus socket; the container stays on the bridge. |
-| **Root in the container is root on the host's system bus** once the socket is mounted. | The image runs as `65534:65534`; don't override `user:` to root. Avahi lets any user publish. |
-| **AppArmor or SELinux can block D-Bus from a container** (Ubuntu, Fedora, RHEL; on Raspberry Pi OS it depends on the kernel). | The log shows `Can't advertise over mDNS through Avahi`; allow `dbus send` to `org.freedesktop.Avahi` in the container's profile, or turn discovery off. |
-| **Two mDNS responders on one host** (systemd-resolved with `MulticastDNS=yes` next to Avahi). | Avahi warns "Detected another IPv4 mDNS stack" and renames the host (`cobalt-5.local`); set `MulticastDNS=no` (or `resolve`) in `resolved.conf`. |
-| **avahi-daemon installed but disabled** (Arch). | `systemctl enable --now avahi-daemon`; ghiotta-server waits for it meanwhile. |
-| **Avahi publishes on every interface**, Docker bridges and VPNs included. | Clients on the LAN only get LAN addresses (answers are per interface); `allow-interfaces=<LAN nic>` keeps the service off the others. |
+| **Root in the container is root on the host's system bus** once the socket is mounted. | Keep the image's non-root user: [Discovery § Host requirements](features/discovery.md#host-requirements). |
+| **AppArmor or SELinux can block D-Bus from a container** (Ubuntu, Fedora, RHEL; on Raspberry Pi OS it depends on the kernel). The log shows `Can't advertise over mDNS through Avahi`. | [Discovery § Host requirements](features/discovery.md#host-requirements). |
+| **Two mDNS responders on one host** (systemd-resolved with `MulticastDNS=yes` next to Avahi). Avahi warns "Detected another IPv4 mDNS stack" and renames the host (`cobalt-5.local`). | [Discovery § Host requirements](features/discovery.md#host-requirements). |
+| **avahi-daemon installed but disabled** (Arch); ghiotta-server waits for it meanwhile. | [Discovery § Host requirements](features/discovery.md#host-requirements). |
+| **Avahi publishes on every interface**, Docker bridges and VPNs included. LAN clients still get only LAN addresses: answers are per interface. | Optional: [Discovery § Host requirements](features/discovery.md#host-requirements). |
 | **Without Avahi or the socket, discovery warns at every retry** (up to once a minute). | `GHIOTTA_MDNS_ENABLED=false`. |
 | **A copied compose file or environment copies `GHIOTTA_SERVER_ID`**: two servers with one id look like one to clients. | Generate a new id for every installation, and for a server whose database was recreated (its tokens are gone). |
 | **Docker Desktop has no host D-Bus.** | Discovery can't work there; Linux hosts only. |

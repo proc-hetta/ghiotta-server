@@ -1,11 +1,17 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use anyhow::ensure;
 use secrecy::SecretString;
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
 use strum::Display;
 use uuid::Uuid;
+
+// One DNS label.
+const MAX_MDNS_NAME_LEN: usize = 63;
+// A TXT string is at most 255 bytes, "host=" included.
+const MAX_MDNS_HOST_LEN: usize = 250;
 
 #[serde_inline_default]
 #[derive(Clone, Debug, Deserialize)]
@@ -44,6 +50,33 @@ pub struct AppConfig {
     // A domain for clients to connect to instead of the mDNS host name, e.g.
     // one a TLS certificate is issued for.
     pub mdns_host: Option<String>,
+}
+
+impl AppConfig {
+    /// Checks what deserializing doesn't.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        if self.mdns_enabled {
+            ensure!(
+                self.server_id.is_some(),
+                "GHIOTTA_SERVER_ID (a UUID) must be set while mDNS discovery is on"
+            );
+            ensure!(
+                (1..=MAX_MDNS_NAME_LEN).contains(&self.mdns_name.len()),
+                "GHIOTTA_MDNS_NAME must be 1 to {MAX_MDNS_NAME_LEN} bytes long"
+            );
+            if let Some(host) = &self.mdns_host {
+                ensure!(
+                    (1..=MAX_MDNS_HOST_LEN).contains(&host.len()),
+                    "GHIOTTA_MDNS_HOST must be 1 to {MAX_MDNS_HOST_LEN} bytes long"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Display)]

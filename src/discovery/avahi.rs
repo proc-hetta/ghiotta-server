@@ -1,19 +1,39 @@
 // The part of Avahi's D-Bus API that publishes a service (see the
 // `*.introspect` files in avahi-daemon).
 
+use num_enum::FromPrimitive;
+
 pub const IF_UNSPEC: i32 = -1;
 pub const PROTO_UNSPEC: i32 = -1;
 
 // `AvahiServerState`
-pub const SERVER_RUNNING: i32 = 2;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive)]
+#[repr(i32)]
+pub enum ServerState {
+    Invalid = 0,
+    Registering = 1,
+    Running = 2,
+    Collision = 3,
+    Failure = 4,
+    #[num_enum(catch_all)]
+    Other(i32),
+}
 
 // `AvahiEntryGroupState`
-pub const GROUP_ESTABLISHED: i32 = 2;
-pub const GROUP_COLLISION: i32 = 3;
-pub const GROUP_FAILURE: i32 = 4;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive)]
+#[repr(i32)]
+pub enum GroupState {
+    Uncommitted = 0,
+    Registering = 1,
+    Established = 2,
+    Collision = 3,
+    Failure = 4,
+    #[num_enum(catch_all)]
+    Other(i32),
+}
 
 // `AddService` fails with it when another client of the same Avahi has the
-// name; a collision with another host comes as `GROUP_COLLISION` instead.
+// name; a collision with another host comes as `GroupState::Collision` instead.
 pub const COLLISION_ERROR: &str = "org.freedesktop.Avahi.CollisionError";
 
 // One module per interface: both have a `StateChanged` signal, and the macro

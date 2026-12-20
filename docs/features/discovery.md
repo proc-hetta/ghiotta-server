@@ -55,7 +55,7 @@ not those of Docker networks or VPNs on the same host.
 |---|---|---|
 | `GHIOTTA_SERVER_ID` | **required** while discovery is on | the TXT `id`: a UUID generated once per installation (e.g. with `uuidgen`) and kept; a new one when the database is recreated, since the tokens are gone |
 | `GHIOTTA_MDNS_ENABLED` | `true` | `false` turns discovery off |
-| `GHIOTTA_MDNS_NAME` | `Ghiotta` | instance name, 1–63 bytes (startup fails otherwise) |
+| `GHIOTTA_MDNS_NAME` | `Ghiotta` | instance name, 1–63 bytes (checked with the other settings at startup) |
 | `GHIOTTA_MDNS_PORT` | the bind port | the port clients connect to: the reverse proxy's or the published one |
 | `GHIOTTA_MDNS_SCHEME` | `http` | `http` or `https` |
 | `GHIOTTA_MDNS_HOST` | none | TXT `host`, 1–250 bytes |
@@ -72,10 +72,10 @@ stateDiagram-v2
     Connecting --> Backoff: error (WARN)
     WaitingForAvahi --> Publishing: Avahi on the bus and RUNNING
     Publishing --> Established: group ESTABLISHED (INFO)
-    Publishing --> Renaming: COLLISION
-    Established --> Renaming: COLLISION
-    Publishing --> Renaming: AddService → CollisionError
-    Renaming --> Publishing: GetAlternativeServiceName, Reset, AddService, Commit (WARN)
+    Publishing --> Renaming: AddService → CollisionError (same host)
+    Publishing --> Renaming: group COLLISION (another host)
+    Established --> Renaming: group COLLISION (another host)
+    Renaming --> Publishing: GetAlternativeServiceName (WARN),<br/>Reset after a group COLLISION, AddService, Commit
     Publishing --> Backoff: FAILURE (WARN)
     Established --> Backoff: Avahi left the bus or stopped running,<br/>bus connection closed (WARN)
     Backoff --> Connecting: 2 s, doubling up to 60 s
@@ -105,8 +105,8 @@ stateDiagram-v2
 | Optional: `allow-interfaces=<LAN interface>` in `avahi-daemon.conf` | keeps the service off Docker networks and VPNs | e.g. `allow-interfaces=eth0` |
 
 AppArmor (enabled on some Debian-based systems) and SELinux (Fedora, RHEL) may block the container's D-Bus calls.
-On such hosts check the log for `Can't advertise over mDNS through Avahi` after deploying; see
-[Gotchas § Deployment](../gotchas.md#deployment).
+On such hosts check the log for `Can't advertise over mDNS through Avahi` after deploying; if it's denied, allow
+`dbus send` to `org.freedesktop.Avahi` in the container's AppArmor profile or SELinux policy, or turn discovery off.
 
 Without Avahi, or where the socket can't be mounted, set `GHIOTTA_MDNS_ENABLED=false`, or the log gets a warning at
 every retry (up to once a minute).
@@ -126,4 +126,4 @@ every retry (up to once a minute).
 | Path | What |
 |---|---|
 | `src/discovery/mod.rs` | `spawn` (settings, TXT), the retry loop, the session state machine, renaming on a collision |
-| `src/discovery/avahi.rs` | zbus proxies for `org.freedesktop.Avahi.Server` and `org.freedesktop.Avahi.EntryGroup`, state constants |
+| `src/discovery/avahi.rs` | zbus proxies for `org.freedesktop.Avahi.Server` and `org.freedesktop.Avahi.EntryGroup`, `ServerState` and `GroupState` |

@@ -16,7 +16,7 @@ sequenceDiagram
     participant D as discovery
     participant AX as axum-server
 
-    M->>M: tracing (GHIOTTA_LOG), envy GHIOTTA_* → AppConfig
+    M->>M: tracing (GHIOTTA_LOG), envy GHIOTTA_* → AppConfig, validate
     M->>M: log config (db_url redacted)
     M->>M: ShutdownSignals::register()
     Note over M: a failure here exits before serving
@@ -28,7 +28,7 @@ sequenceDiagram
     Note over MC: returns at once, connects in the background
     S->>PG: load names, load presets (one connection)
     S->>D: spawn(config, child token)
-    Note over D: validates the mDNS settings, then publishes<br/>through Avahi in the background (Linux)
+    Note over D: publishes through Avahi<br/>in the background (Linux)
     S->>H: spawn(matter, names, presets, child token)
     S->>R: spawn forget_removed_nodes
     S->>S: AppState, router under /api/v1, OpenAPI, layers
@@ -41,8 +41,9 @@ sequenceDiagram
   the status `Connecting` and devices appear once the first handshake completes.
 - **The database is not.** Pool creation, migrations and loading names/presets fail startup (exit code 1) after the
   10 s pool timeout if PostgreSQL can't be reached.
-- **Neither is Avahi.** Discovery waits for it and retries in the background; only invalid mDNS settings (no
-  `GHIOTTA_SERVER_ID`, an empty or over-long `GHIOTTA_MDNS_NAME` or `GHIOTTA_MDNS_HOST`) fail startup.
+- **Neither is Avahi.** Discovery waits for it and retries in the background. Invalid mDNS settings (no
+  `GHIOTTA_SERVER_ID`, an empty or over-long `GHIOTTA_MDNS_NAME` or `GHIOTTA_MDNS_HOST`) fail startup earlier, in
+  `AppConfig::validate`, before the database is touched.
 - **The hub starts with an empty device map** and flushes immediately (`deadline = now`), so `GET /devices` is
   empty until the first `start_listening` resync is projected.
 - **The removal watcher checks once right after subscribing** if already connected, because the first resync usually

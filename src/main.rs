@@ -28,6 +28,7 @@ async fn run() -> anyhow::Result<()> {
     let config = envy::prefixed("GHIOTTA_")
         .from_env::<AppConfig>()
         .context("failed to load required environment")?;
+    config.validate().context("invalid configuration")?;
     let bind_addr = config.bind_address;
 
     info!(

@@ -109,7 +109,7 @@ flowchart LR
 |---|---|
 | `src/main.rs` | Logging (`GHIOTTA_LOG`), config from the environment, signal handlers, axum-server bind and serve. Returns an `ExitCode`. |
 | `src/lib.rs` | Module declarations only. |
-| `src/config.rs` | `AppConfig` with defaults (`serde_inline_default`) and humantime durations. |
+| `src/config.rs` | `AppConfig` with defaults (`serde_inline_default`) and humantime durations; `validate` checks what deserializing doesn't (with discovery on: the server id is set, mDNS name and host lengths). |
 | `src/state.rs` | `AppState` (`#[derive(FromRef)]`) and `Revocations`. |
 | `src/server.rs` | `make_server`: crypto provider, pool, migrations, `MatterClient`, `Devices`, removal watcher, discovery, router. `finish_router`: OpenAPI, layers. `API_PREFIX = "/api/v1"`. |
 | `src/discovery/` | mDNS advertisement through the host's Avahi: `spawn` (settings, TXT), the retry loop and session; `avahi.rs` has the zbus proxies. See [Discovery](../features/discovery.md). |
