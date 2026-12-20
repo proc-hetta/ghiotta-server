@@ -17,4 +17,8 @@ RUN apt-get update -y \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/ghiotta-server /usr/local/bin/
 
+# `nobody`: the server listens on 8000 and writes no files. Not root also keeps
+# the host's system D-Bus, mounted for mDNS discovery, out of root's hands.
+USER 65534:65534
+
 ENTRYPOINT ["/usr/local/bin/ghiotta-server"]
