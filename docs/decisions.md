@@ -18,6 +18,8 @@ decision was made.
 | 9 | [Client-generated UUID tokens, stored as SHA-256](#9-client-generated-uuid-tokens-stored-as-sha-256) | adopted |
 | 10 | [One error classification for HTTP and per-device results](#10-one-error-classification-for-http-and-per-device-results) | adopted |
 | 11 | [Never delete data on an unexplained absence](#11-never-delete-data-on-an-unexplained-absence) | adopted |
+| 12 | [Discovery through the host's Avahi, over D-Bus](#12-discovery-through-the-hosts-avahi-over-d-bus) | adopted 2026-12-20 |
+| 13 | [The image runs as nobody](#13-the-image-runs-as-nobody) | adopted 2026-12-20 |
 
 ## 1. Sit in front of matterjs-server, with a hand-written client
 
@@ -111,3 +113,34 @@ combinations when it was introduced.
 `node_removed` events seen live are acted on.
 
 **Why.** A matterjs-server started with empty or different storage would otherwise erase every name and preset.
+
+## 12. Discovery through the host's Avahi, over D-Bus
+
+**Context.** Clients should find the server on the LAN by themselves. mDNS multicast doesn't cross Docker's bridge
+network, and the deployment target (Raspberry Pi OS) runs avahi-daemon.
+
+**Decision.** ghiotta-server stays on the bridge network and asks the host's Avahi, over the mounted system D-Bus
+socket, to publish `_ghiotta._tcp` with the server id, version, API prefix and scheme in TXT. The D-Bus client is
+zbus (pure Rust, tokio) with hand-written proxies for Avahi's `Server` and `EntryGroup`. Discovery never blocks
+startup: it waits for Avahi and retries in the background.
+
+**Why.** The container keeps its network isolation, so PostgreSQL stays on the compose network and Traefik routes
+with ordinary labels. The host keeps one mDNS responder. Avahi frees a vanished client's entries, so the service
+disappears even when the process is killed. Checked on a real host: non-root publishing, LAN-only addresses seen from
+a phone, collisions, Avahi restarts, `kill -9`.
+
+**Alternatives rejected.**
+- A built-in responder (`mdns-sd`) with the container on the host network: a second responder next to Avahi and
+  matterjs-server, PostgreSQL reachable only through a socket volume, Traefik on the host network too, and the
+  service lingering until its TTL after a crash.
+- `zeroconf` / `astro-dnssd` (libavahi-client): C libraries and bindgen in a pure-Rust build.
+- A separate mDNS container or a static Avahi `.service` file: advertises while ghiotta-server is down and can't
+  carry the server id; the label-driven images publish host names, not DNS-SD services.
+
+## 13. The image runs as nobody
+
+**Decision.** `USER 65534:65534` in the Dockerfile.
+
+**Why.** The server needs no privileges: it listens on 8000 (Docker allows lower ports to any user anyway) and writes
+no files. Root in the container would be root on the host's system bus once its socket is mounted for discovery.
+Checked against the root image: same startup, `wss://` certificates, HTTP serving and graceful shutdown.

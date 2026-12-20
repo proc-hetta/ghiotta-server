@@ -102,6 +102,17 @@ ghiotta-server serves plain HTTP. Put it behind a TLS-terminating reverse proxy 
 (see [Operations](../operations.md#reverse-proxy)). The connection to matterjs-server can use `wss://` (rustls,
 aws-lc-rs provider, the OS's root certificates).
 
+## Container and host D-Bus
+
+The image runs as `65534:65534` (`nobody`). For [discovery](../features/discovery.md) the host's system bus socket is
+mounted into the container, and the bus identifies a client by its uid: root in the container would be root on the
+host's bus (it could, for example, ask systemd to start units). As `nobody`, ghiotta-server has an ordinary user's
+rights there; Avahi's default policy lets any user publish services, so it needs nothing more. Don't run the
+container as root while the socket is mounted.
+
+What is advertised is public on the LAN: the service name, the port, the server id, version, API prefix and scheme.
+None of it grants access; every request still needs a token.
+
 ## Not covered
 
 - Per-device permissions: every authorized device sees and controls every device (a `?devices=` filter or

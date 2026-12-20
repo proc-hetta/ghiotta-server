@@ -13,11 +13,14 @@ flowchart LR
             gs["ghiotta-server<br/>:8000"]
             pg[("PostgreSQL")]
             mjs["matterjs-server<br/>:5580, host network,<br/>Bluetooth"]
+            avahi["avahi-daemon<br/>mDNS :5353"]
         end
         br["Thread border router"]
         dev["Matter devices"]
     end
     clients -->|"HTTPS"| proxy --> gs
+    gs -->|"D-Bus: publish _ghiotta._tcp"| avahi
+    avahi -.->|"mDNS: proxy's port, server id"| clients
     gs --> pg
     gs <-->|"ws"| mjs
     mjs <--> dev
@@ -49,6 +52,11 @@ Messages worth knowing:
 | ERROR | `Device hub stopped; device updates are no longer available` | bug: the hub task ended; streams get 503 until restart |
 | ERROR | `Handler panicked: …` | bug: a handler panicked; the client got 500 |
 | WARN | `Couldn't name the devices of node N: …` | commissioning succeeded but names weren't saved |
+| INFO | `Advertising "Ghiotta" (_ghiotta._tcp, port 443) through Avahi` | discovery published (again, after a reconnect or rename) |
+| INFO | `Waiting for Avahi on the system D-Bus to advertise over mDNS` | the bus is reachable but avahi-daemon isn't running yet |
+| WARN | `mDNS name "Ghiotta" is taken; using "Ghiotta #2"` | another service on the LAN or host has the name |
+| WARN | `Can't advertise over mDNS through Avahi: <reason>. Retrying in Ns` | no bus socket, Avahi left or restarted, D-Bus denied (AppArmor, SELinux); retried up to once a minute |
+| INFO | `mDNS discovery goes through Avahi, on Linux only: not advertising` | not Linux (development) |
 
 4xx responses are logged at WARN and 5xx at ERROR with their cause.
 
@@ -98,6 +106,10 @@ flowchart TD
     s -->|"commission 422"| h["wrong code, malformed payload, or attestation:<br/>test devices need --enable-test-net-dcl"]
     s -->|"startup fails after 10 s"| i["PostgreSQL unreachable or wrong GHIOTTA_DB_URL"]
     s -->|"every request 401"| j["token unknown or disabled;<br/>header must be Authorization: Bearer #lt;uuid#gt;"]
+    s -->|"clients don't find<br/>the server"| k{"log says?"}
+    k -->|"Advertising …"| k1["avahi-browse -rt _ghiotta._tcp on the LAN;<br/>same network and subnet as the client;<br/>a second mDNS responder (systemd-resolved)"]
+    k -->|"Can't advertise …"| k2["socket mounted? avahi-daemon running?<br/>busctl --system status org.freedesktop.Avahi;<br/>AppArmor / SELinux denials"]
+    k -->|"nothing"| k3["GHIOTTA_MDNS_ENABLED=false, or GHIOTTA_LOG below info"]
 ```
 
 | Status | Likely cause | First thing to check |
@@ -110,6 +122,20 @@ flowchart TD
 | 502 | matterjs-server or device failure; database failure | ERROR log line |
 | 503 | matterjs-server disconnected; node not ready; device busy; pool exhausted; hub stopped | `/matter/status`, pool usage |
 | 504 | device timeout | the device's link quality; sleepy device |
+
+Behind Traefik, see [Getting started § Behind Traefik](getting-started.md#behind-traefik): no buffering is needed,
+but no response or write timeout may be shorter than commissioning (6 min) or the event stream.
+
+## Discovery
+
+```bash
+avahi-browse -rt _ghiotta._tcp                    # from a Linux machine on the LAN, or the host
+busctl --system status org.freedesktop.Avahi      # is Avahi on the bus?
+journalctl -u avahi-daemon                        # "Detected another IPv4 mDNS stack", host name conflicts
+```
+
+Each instance on the LAN must have its own name; a clash is resolved by renaming (`Ghiotta #2`), which clients see as
+a second server unless they match on TXT `id`.
 
 ## Backups and restore
 

@@ -35,6 +35,10 @@ mindmap
       Wi-Fi and Thread credentials
       Remove nodes, external removals
       Server status
+    Discovery
+      mDNS through the host's Avahi
+      Server id in TXT
+      Renamed on collision
     Access
       Authorized devices with UUID tokens
       Admin role
@@ -51,3 +55,4 @@ mindmap
 | Removing devices | [Node removal](node-removal.md) | `DELETE /matter/nodes/{node_id}` |
 | Connection health | [Matter status](matter-status.md) | `GET /matter/status` |
 | Access control | [Authorized devices](authorized-devices.md) | `/authorized-devices…` |
+| Finding the server on the LAN | [Discovery](discovery.md) | none: mDNS `_ghiotta._tcp` |

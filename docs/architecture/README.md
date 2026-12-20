@@ -49,6 +49,7 @@ flowchart LR
     server --> state["state.rs<br/>AppState, Revocations"]
     server --> routes
     server --> node_removal["node_removal.rs<br/>forget_node, forget_removed_nodes"]
+    server --> discovery["discovery/<br/>mod.rs · spawn, session<br/>avahi.rs · D-Bus proxies"]
     subgraph routes["routes/"]
         r_dev["devices.rs"]
         r_pre["presets.rs"]
@@ -110,7 +111,8 @@ flowchart LR
 | `src/lib.rs` | Module declarations only. |
 | `src/config.rs` | `AppConfig` with defaults (`serde_inline_default`) and humantime durations. |
 | `src/state.rs` | `AppState` (`#[derive(FromRef)]`) and `Revocations`. |
-| `src/server.rs` | `make_server`: crypto provider, pool, migrations, `MatterClient`, `Devices`, removal watcher, router. `finish_router`: OpenAPI, layers. `API_PREFIX = "/api/v1"`. |
+| `src/server.rs` | `make_server`: crypto provider, pool, migrations, `MatterClient`, `Devices`, removal watcher, discovery, router. `finish_router`: OpenAPI, layers. `API_PREFIX = "/api/v1"`. |
+| `src/discovery/` | mDNS advertisement through the host's Avahi: `spawn` (settings, TXT), the retry loop and session; `avahi.rs` has the zbus proxies. See [Discovery](../features/discovery.md). |
 | `src/shutdown.rs` | `ShutdownSignals` (Unix: SIGINT/SIGTERM/SIGQUIT; Windows: Ctrl+C/Ctrl+Break), `watch_shutdown`. |
 | `src/node_removal.rs` | `forget_node` (shared with `DELETE /matter/nodes/{id}`) and the `forget_removed_nodes` watcher. |
 | `src/errors.rs` | `ApiError` → problem+json, the central `problem_for_plain_errors` middleware, status classification. |

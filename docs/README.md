@@ -13,6 +13,7 @@ flowchart LR
     end
     subgraph host["Server host"]
         gs["<b>ghiotta-server</b><br/>Rust · axum · tokio<br/>:8000 /api/v1"]
+        avahi["Avahi<br/>mDNS"]
         pg[("PostgreSQL<br/>names, presets,<br/>authorized devices")]
         mjs["<b>matterjs-server</b> 1.6.1<br/>Matter controller<br/>ws://…:5580/ws"]
     end
@@ -23,6 +24,8 @@ flowchart LR
     end
     app -->|"HTTPS + Bearer token<br/>REST + SSE"| gs
     admin -->|"HTTPS + Bearer token"| gs
+    gs -->|"D-Bus: publish _ghiotta._tcp"| avahi
+    avahi -.->|"discovery on the LAN"| app
     gs -->|"Diesel async<br/>deadpool"| pg
     gs <-->|"one WebSocket<br/>JSON frames"| mjs
     mjs <-->|"Matter over IP"| wifi
@@ -60,12 +63,13 @@ The printable reference `matter-reference/Matter-matterjs-server-Reference.pdf` 
 | Matter | matterjs-server WebSocket API, schema 11–15 accepted, hand-written client on tokio-tungstenite (rustls) |
 | Real time | Server-sent events (`GET /api/v1/devices/events`) |
 | Auth | Bearer UUID token per authorized device, stored as SHA-256; admin flag for management routes |
+| Discovery | mDNS `_ghiotta._tcp` published through the host's Avahi over D-Bus (zbus); server id in TXT |
 | Errors | RFC 9457 `application/problem+json` everywhere |
-| Packaging | Multi-arch Docker image (amd64, arm64) built on tags |
+| Packaging | Multi-arch Docker image (amd64, arm64) built on tags, running as `nobody` |
 
 ## Reading paths
 
-- **Building a client app:** [HTTP API](features/http-api.md) → [Devices](features/devices.md) →
+- **Building a client app:** [Discovery](features/discovery.md) → [HTTP API](features/http-api.md) → [Devices](features/devices.md) →
   [Actions](features/actions.md) → [Event stream](features/event-stream.md) → [API types](data-model/api-types.md) →
   [Gotchas § API clients](gotchas.md#api-clients).
 - **Working on the server:** [Architecture](architecture/README.md) → [Runtime](architecture/runtime.md) →

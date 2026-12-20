@@ -4,7 +4,7 @@
 
 ## Tasks
 
-Besides the request handlers, four long-lived tasks run for the life of the process.
+Besides the request handlers, five long-lived tasks run for the life of the process.
 
 ```mermaid
 flowchart TB
@@ -12,6 +12,7 @@ flowchart TB
         conn["<b>Matter connection task</b><br/>matter/connection.rs · run()<br/>WebSocket I/O, handshake, ping, reconnects"]
         hub["<b>Device hub task</b><br/>devices/hub.rs · run()<br/>re-projects dirty nodes every 75 ms"]
         removal["<b>Removal watcher</b><br/>node_removal.rs · forget_removed_nodes()<br/>node_removed → forget names and presets"]
+        disc["<b>Discovery</b><br/>discovery/mod.rs · run()<br/>publishes through Avahi, retries"]
         shut["<b>Shutdown watcher</b><br/>shutdown.rs · watch_shutdown()<br/>signal → cancel + graceful shutdown"]
     end
     subgraph handlers["Per request"]
@@ -29,6 +30,7 @@ flowchart TB
     shut -->|"CancellationToken"| conn
     shut -->|"CancellationToken"| hub
     shut -->|"CancellationToken"| removal
+    shut -->|"CancellationToken"| disc
     shut -->|"CancellationToken"| sse
 ```
 
@@ -37,6 +39,7 @@ flowchart TB
 | Matter connection | `MatterClient::spawn` (in `make_server`) | shutdown token (child) cancelled |
 | Device hub | `Devices::spawn` → `Hub::spawn` | shutdown, or the Matter feeds close; a drop guard then closes the device update channel |
 | Removal watcher | `make_server` (`tokio::spawn(forget_removed_nodes(…))`) | shutdown, or the node feed closes |
+| Discovery | `discovery::spawn` (in `make_server`), Linux and `GHIOTTA_MDNS_ENABLED` only | shutdown |
 | Shutdown watcher | `main` | after the first signal |
 
 Migrations run once at startup inside `spawn_blocking` (Diesel's migration harness is synchronous).
@@ -102,6 +105,9 @@ Constants in the code (not configurable):
 | `COMMISSION_MARGIN` | 60 s | `matter/commissioning.rs` | Added to the discovery timeout for pairing and interview. |
 | `KEEP_ALIVE` | 15 s | `routes/devices.rs` | SSE comment interval. |
 | `SHUTDOWN_GRACE_PERIOD` | 15 s | `shutdown.rs` | Time open connections get after a signal. |
+| `MIN_BACKOFF` / `MAX_BACKOFF` | 2 s / 60 s | `discovery/mod.rs` | Retry delay of the mDNS advertisement, doubling; reset once the service is established. |
+| `MAX_NAME_LEN` | 63 bytes | `discovery/mod.rs` | `GHIOTTA_MDNS_NAME`: one DNS label. |
+| `MAX_HOST_LEN` | 250 bytes | `discovery/mod.rs` | `GHIOTTA_MDNS_HOST`: a TXT string is 255 bytes with `host=`. |
 | pool wait / create timeout | 10 s | `server.rs` | Getting or opening a database connection. |
 | `NAME_MAX_LEN` | 64 | `routes/mod.rs` | Device and preset names. |
 | `COMMISSION_NAME_MAX_LEN` | 60 | `routes/mod.rs` | Leaves room for the " N" suffix of multi-device nodes. |

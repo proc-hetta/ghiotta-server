@@ -11,6 +11,7 @@
 | **Attestation** | Commissioning step verifying the device is certified (DAC/PAI/PAA). Test devices need matterjs-server's `--enable-test-net-dcl`. |
 | **Attribute path** | `endpoint/cluster/attribute` in decimal, e.g. `1/6/0`. |
 | **Authorized device** | A client (phone, panel) registered with a UUID token. |
+| **Avahi** | The Linux mDNS/DNS-SD daemon (avahi-daemon); ghiotta-server publishes its service through it over D-Bus. |
 | **BLE** | Bluetooth Low Energy: how new Wi-Fi and Thread devices are commissioned. |
 | **Border router** | Device connecting a Thread mesh to the IP network. |
 | **Bridge** | A Matter node exposing non-Matter devices as endpoints (Aggregator + Bridged Node). |
@@ -20,10 +21,12 @@
 | **Cluster** | A group of attributes, commands and events with one purpose (OnOff, LevelControl…), identified by a 32-bit id. |
 | **Commissioning** | Adding a device to a fabric: discovery, PASE, attestation, credentials, CASE, interview. |
 | **Conformance** | Whether a cluster element is mandatory (M), optional (O), feature-dependent (e.g. LT) or disallowed (X). |
+| **D-Bus** | Linux IPC bus; the *system bus* socket (`/run/dbus/system_bus_socket`) is how ghiotta-server reaches Avahi. |
 | **Device** | In ghiotta-server: one endpoint of a supported kind, id `node:endpoint`. |
 | **Device hub** | `devices/hub.rs`: the task and state that keep every device current and publish changes. |
 | **Device type** | A label on an endpoint (Descriptor `DeviceTypeList`) promising a set of clusters, e.g. Dimmable Light 0x0101. |
 | **Dirty set** | Nodes whose devices must be re-projected at the next flush. |
+| **DNS-SD** | DNS-based service discovery: a service type (`_ghiotta._tcp`), instance names, SRV (host, port) and TXT records. |
 | **Endpoint** | A numbered function of a node; endpoint 0 is the node itself. |
 | **Epoch** | ghiotta-server's id of the current WebSocket connection, 0 while disconnected; stale frames are dropped. |
 | **ExecuteIfOff** | LevelControl/ColorControl option bit making a command apply while the light is off. |
@@ -38,6 +41,7 @@
 | **Lighting (LT)** | OnOff/LevelControl feature mandatory on light, plug and mounted-control device types; brings `StartUpOnOff`, `OnTime`, `onWithTimedOff`. |
 | **Manual pairing code** | 11 or 21 digits printed on a device or shown by another controller. |
 | **matterjs-server** | The open-source Matter controller server (matter.js) ghiotta-server talks to over WebSocket. |
+| **mDNS** | Multicast DNS on UDP 5353: name and service lookups on the local link without a DNS server. |
 | **Mireds** | Micro reciprocal degrees: 1 000 000 / kelvin. More mireds = warmer. |
 | **Node** | One commissioned Matter device, `node_id` (u64). |
 | **Node cache** | ghiotta-server's in-memory copy of every node, kept current by events. |
@@ -50,6 +54,7 @@
 | **Revocation** | Ending the event streams of an authorized device that was disabled or deleted. |
 | **Schema version** | matterjs-server's WebSocket API version (15 for 1.6.1); ghiotta-server accepts 11–15. |
 | **`seq`** | Monotonic counter of published updates (node cache and hub each have one). Snapshots carry the `seq` they include. |
+| **Server id** | `GHIOTTA_SERVER_ID`: a UUID set once per installation and advertised as TXT `id` so clients recognize the server. |
 | **Setup PIN** | 8-digit passcode; commissions a device already on the IP network. |
 | **SSE** | Server-sent events: one-way HTTP streaming (`text/event-stream`). |
 | **Thread** | Low-power IPv6 mesh network (802.15.4) used by many Matter devices. |
