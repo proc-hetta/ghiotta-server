@@ -138,7 +138,9 @@ async fn session(
                         group.reset().await?;
                         name = add_service(&server, &group, service, alternative).await?;
                     }
-                    GroupState::Failure => bail!("Avahi couldn't register the service: {}", args.error()),
+                    GroupState::Failure => {
+                        bail!("Avahi couldn't register the service: {}", args.error());
+                    }
                     _ => {}
                 }
             }
