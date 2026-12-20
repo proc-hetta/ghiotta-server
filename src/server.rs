@@ -25,6 +25,7 @@ use crate::db::device_names::load_names;
 use crate::db::presets::load_presets;
 use crate::db::{make_db_pool, migrate};
 use crate::devices::Devices;
+use crate::discovery;
 use crate::errors::{ApiError, problem_for_plain_errors};
 use crate::matter::MatterClient;
 use crate::node_removal::forget_removed_nodes;
@@ -44,7 +45,7 @@ pub const API_PREFIX: &str = "/api/v1";
 ///
 /// Returns an error if the database pool cannot be created, if getting a
 /// connection, running the migrations or loading the device names or presets
-/// fails.
+/// fails, or if the mDNS settings are invalid.
 pub async fn make_server(
     config: AppConfig,
     shutdown: CancellationToken,
@@ -73,6 +74,7 @@ pub async fn make_server(
     let mut db = db_pool.get().await?;
     let names = load_names(&mut db).await.context("loading device names")?;
     let presets = load_presets(&mut db).await.context("loading presets")?;
+    discovery::spawn(&config, shutdown.child_token())?;
     let devices = Devices::spawn(matter.clone(), names, presets, shutdown.child_token());
     tokio::spawn(forget_removed_nodes(
         matter.clone(),

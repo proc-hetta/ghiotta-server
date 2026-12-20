@@ -1,6 +1,7 @@
 pub mod config;
 pub mod db;
 pub mod devices;
+pub mod discovery;
 pub mod errors;
 pub mod extractors;
 pub mod matter;
