@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 
 FROM rust:1.99-slim-trixie AS build
+ARG TARGETPLATFORM
 WORKDIR /usr/local/src/app
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/usr/local/src/app/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/usr/local/src/app/target,id=target-$TARGETPLATFORM \
     cargo build --locked --release --bin ghiotta-server \
  && cp target/release/ghiotta-server /usr/local/bin/
 
