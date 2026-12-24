@@ -197,8 +197,12 @@ impl Sender<'_> {
 
     async fn brightness(&self, brightness: u8) -> Result<(), DeviceError> {
         let no_options = level_control::OptionsBitmap::empty();
+        // The minimum level would switch the device off: the lowest brightness
+        // is one step above it.
+        let (min, max) = level_range(self.node, self.endpoint_id);
+        let lowest = min.saturating_add(1).min(max);
         self.command(&MoveToLevelWithOnOff {
-            level: self.level(brightness)?,
+            level: self.level(brightness)?.max(lowest),
             transition_time: None,
             options_mask: no_options,
             options_override: no_options,

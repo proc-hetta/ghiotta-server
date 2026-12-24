@@ -20,6 +20,7 @@ does about it.
 | **Endpoints appear before their attributes** (mid-interview, bridges adding children). | A half-built device with no state. | An endpoint without its kind's main attribute is skipped until it arrives. |
 | **`MoveToLevel` is ignored while the light is off** unless ExecuteIfOff is effectively set (mask bit + override bit, else the `Options` attribute). | "Set brightness" silently does nothing. | `set_brightness` uses `moveToLevelWithOnOff`; `set_brightness_only` sends ExecuteIfOff in mask and override. |
 | **ColorControl obeys the same ExecuteIfOff rule.** | Colour changes on an off light are dropped. | Colour commands always send `optionsMask = optionsOverride = EXECUTE_IF_OFF`. |
+| **`MoveToLevelWithOnOff` to the minimum level switches the light off.** | "Set 1 %" turns it off. | `set_brightness` sends at least `MinLevel + 1`, which still reads as 1 % on the usual 1–254 range. |
 | **Fading out with `MoveToLevelWithOnOff` leaves the light at its minimum level.** | The next `on` comes back at 1 %. | `on`/`off` are sent as such: the device fades by itself over `OnOffTransitionTime` and restores the level. |
 | **Mounted relays may call themselves plugs**, always so before Matter 1.4. | A wall relay shown as a plug. | `subtype` follows the Device Library's heuristic and is absent when it can't tell. |
 | **`optionsMask` / `optionsOverride` are mandatory fields** (conformance M). | Omitting them is a malformed command. | Always sent (0 when unused). |

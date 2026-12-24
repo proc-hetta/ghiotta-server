@@ -46,7 +46,7 @@ the command (matterjs-server answers `NodeNotReady` → 503 quickly, or the devi
 
 | Action | Payload | Why |
 |---|---|---|
-| `set_brightness` | `moveToLevelWithOnOff {level, transitionTime: null, optionsMask: 0, optionsOverride: 0}` | `WithOnOff` switches the light on; `null` transition = `OnOffTransitionTime` (`set_fade`), else the device's default |
+| `set_brightness` | `moveToLevelWithOnOff {level: at least MinLevel + 1, transitionTime: null, optionsMask: 0, optionsOverride: 0}` | `WithOnOff` switches the light on; `null` transition = `OnOffTransitionTime` (`set_fade`), else the device's default |
 | `set_brightness_only` | `moveToLevel {…, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF}` | without ExecuteIfOff a light that is off would ignore it |
 | colour commands | `…, transitionTime: 0, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF` | colour transition times aren't nullable; instant change; applies while off |
 | colour commands, on a light with `set_color_loop` | `colorLoopSet {updateFlags: UPDATE_ACTION, action: 0, …}` first | some lights go on reporting the loop as active after a colour change; always sent, as a loop just started may not be in the cache yet |

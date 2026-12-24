@@ -80,6 +80,10 @@ flowchart LR
 
 Round trip on a 1–254 device: 40 % → level 101 → 40 %; level 152 → 60 % → level 152.
 
+`set_brightness` sends at least `MinLevel + 1`, as the minimum itself would switch the device off; only
+`set_brightness_only` sends 1 % as `MinLevel`. On the usual 1–254 range that step still reads as 1 %, but on a small
+one it doesn't: with 1–100, `set_brightness` 1 % reads back as 2 %.
+
 ### Colour temperature limits
 
 More mireds is **warmer** (fewer kelvin), so the limits swap:

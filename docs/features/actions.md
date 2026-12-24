@@ -37,7 +37,7 @@ sequenceDiagram
 | `on_for` | `seconds` 1–6553 | lights, relays with Lighting feature | OnOff `onWithTimedOff` | On now, off after at least `seconds`. The device keeps the timer. |
 | `set_power_on_behavior` | `power_on_behavior`: `off`, `on`, `toggle`, `previous` | devices reporting `StartUpOnOff` | write OnOff `StartUpOnOff` | `previous` writes `null`. |
 | `set_fade` | `seconds` 0–6553.4 | devices reporting `OnOffTransitionTime` | write LevelControl `OnOffTransitionTime` | To the tenth of a second. Clears `OnTransitionTime` and `OffTransitionTime`, which would win over it. Also the fade of brightness changes, presets included. |
-| `set_brightness` | `brightness` 1–100 | dimmable | LevelControl `moveToLevelWithOnOff` | **Also switches the device on.** Fades over `fade_seconds` if the device has it, else in its own way. |
+| `set_brightness` | `brightness` 1–100 | dimmable | LevelControl `moveToLevelWithOnOff` | **Also switches the device on**, and never off: see [1 %](#smooth-on-and-off). Fades over `fade_seconds` if the device has it, else in its own way. |
 | `set_brightness_only` | `brightness` 1–100 | dimmable | LevelControl `moveToLevel` with ExecuteIfOff | Doesn't switch on or off; a light that is off shows it when it next turns on. Fades like `set_brightness`. |
 | `set_color_temperature` | `kelvin` > 15 | CT lights | ColorControl `moveToColorTemperature` | Clamped to the light's physical range. Applied even while off. |
 | `set_color_hs` | `hue` 0–360, `saturation` 0–100 | HS lights | ColorControl `moveToHueAndSaturation` | 360° = 0°. Applied even while off. |
@@ -60,7 +60,8 @@ sequenceDiagram
 To switch a light smoothly, send `on` and `off` (or `toggle`): with LevelControl on the same endpoint, Matter has the
 device itself fade over `OnOffTransitionTime` and then put back the level it had (Application Clusters § 1.6.4.1.1).
 Fading by level instead loses the brightness: `moveToLevelWithOnOff` to the minimum switches the light off **at** the
-minimum, and that is where the next `on` finds it.
+minimum, and that is where the next `on` finds it. For the same reason `set_brightness` never goes below one step above
+the minimum: 1 % is the lowest light, not off.
 
 - `OnOffTransitionTime` is optional. Without it there is no `fade_seconds`, and the device fades in its own way or not
   at all.
