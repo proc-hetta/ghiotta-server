@@ -57,6 +57,7 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
         >(node, endpoint_id),
         // Attributes, written: no command list to check.
         ActionKind::SetPowerOnBehavior => has::<on_off::StartUpOnOff>(node, endpoint_id),
+        ActionKind::SetFade => has::<level_control::OnOffTransitionTime>(node, endpoint_id),
         ActionKind::SetMode => has::<thermostat::SystemMode>(node, endpoint_id),
         ActionKind::SetHeatingSetpoint => {
             has::<thermostat::OccupiedHeatingSetpoint>(node, endpoint_id)

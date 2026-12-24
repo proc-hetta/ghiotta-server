@@ -6,7 +6,8 @@ use crate::devices::attributes::{
 use crate::devices::capabilities::supports;
 use crate::devices::error::DeviceError;
 use crate::devices::units::{
-    celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level, to_254,
+    celsius_to_matter, cie_to_matter, closed_100ths, kelvin_to_mireds, percent_to_level,
+    seconds_to_tenths, to_254,
 };
 use crate::matter::MatterClient;
 use crate::matter::clusters::color_control::{
@@ -76,6 +77,7 @@ pub(super) async fn perform(
             send.write::<on_off::StartUpOnOff>(&start_up_on_off(power_on_behavior))
                 .await
         }
+        Action::SetFade { seconds } => send.fade(seconds).await,
         Action::SetBrightness { brightness } => send.brightness(brightness).await,
         Action::SetBrightnessOnly { brightness } => send.brightness_only(brightness).await,
         Action::SetColorTemperature { kelvin } => send.color_temperature(kelvin).await,
@@ -175,6 +177,17 @@ impl Sender<'_> {
             .invoke(self.node.node_id, self.endpoint_id, command)
             .await?;
         Ok(())
+    }
+
+    // The times for one direction, where the device has them, would win over
+    // the common one, so they are cleared.
+    async fn fade(&self, seconds: f64) -> Result<(), DeviceError> {
+        let tenths = seconds_to_tenths(seconds)
+            .ok_or_else(|| DeviceError::InvalidValue(String::from("seconds must be 0–6553.4")))?;
+        self.write::<level_control::OnOffTransitionTime>(&tenths)
+            .await?;
+        self.clear::<level_control::OnTransitionTime, _>().await?;
+        self.clear::<level_control::OffTransitionTime, _>().await
     }
 
     async fn brightness(&self, brightness: u8) -> Result<(), DeviceError> {
@@ -289,6 +302,17 @@ impl Sender<'_> {
         let (min, max) = setpoint_range::<Min, Max>(self.node, self.endpoint_id, defaults);
         // Not `clamp`, which panics if a device reports min > max.
         self.write::<S>(&value.max(min).min(max)).await
+    }
+
+    // Sets a nullable attribute to `null`, if the device has a value there.
+    async fn clear<A, T>(&self) -> Result<(), DeviceError>
+    where
+        A: WritableAttribute<Value = Option<T>>,
+    {
+        match attribute::<A>(self.node, self.endpoint_id) {
+            Some(Some(_)) => self.write::<A>(&None).await,
+            Some(None) | None => Ok(()),
+        }
     }
 
     async fn write<A: WritableAttribute>(&self, value: &A::Value) -> Result<(), DeviceError> {

@@ -36,8 +36,9 @@ sequenceDiagram
 | `toggle` | | same | OnOff `toggle` | |
 | `on_for` | `seconds` 1–6553 | lights, relays with Lighting feature | OnOff `onWithTimedOff` | On now, off after at least `seconds`. The device keeps the timer. |
 | `set_power_on_behavior` | `power_on_behavior`: `off`, `on`, `toggle`, `previous` | devices reporting `StartUpOnOff` | write OnOff `StartUpOnOff` | `previous` writes `null`. |
-| `set_brightness` | `brightness` 1–100 | dimmable | LevelControl `moveToLevelWithOnOff` | **Also switches the device on.** Device default transition. |
-| `set_brightness_only` | `brightness` 1–100 | dimmable | LevelControl `moveToLevel` with ExecuteIfOff | Doesn't switch on or off; a light that is off shows it when it next turns on. |
+| `set_fade` | `seconds` 0–6553.4 | devices reporting `OnOffTransitionTime` | write LevelControl `OnOffTransitionTime` | To the tenth of a second. Clears `OnTransitionTime` and `OffTransitionTime`, which would win over it. Also the fade of brightness changes, presets included. |
+| `set_brightness` | `brightness` 1–100 | dimmable | LevelControl `moveToLevelWithOnOff` | **Also switches the device on.** Fades over `fade_seconds` if the device has it, else in its own way. |
+| `set_brightness_only` | `brightness` 1–100 | dimmable | LevelControl `moveToLevel` with ExecuteIfOff | Doesn't switch on or off; a light that is off shows it when it next turns on. Fades like `set_brightness`. |
 | `set_color_temperature` | `kelvin` > 15 | CT lights | ColorControl `moveToColorTemperature` | Clamped to the light's physical range. Applied even while off. |
 | `set_color_hs` | `hue` 0–360, `saturation` 0–100 | HS lights | ColorControl `moveToHueAndSaturation` | 360° = 0°. Applied even while off. |
 | `set_color_xy` | `x`, `y` 0–1 | XY lights | ColorControl `moveToColor` | CIE 1931. Applied even while off. |
@@ -52,6 +53,20 @@ sequenceDiagram
 | `set_heating_setpoint` | `celsius` | thermostats with heating | write `OccupiedHeatingSetpoint` | Clamped to `Min/MaxHeatSetpointLimit` (default 7–30 °C). |
 | `set_cooling_setpoint` | `celsius` | thermostats with cooling | write `OccupiedCoolingSetpoint` | Clamped to `Min/MaxCoolSetpointLimit` (default 16–32 °C). |
 | `set_fan_mode` | `fan_mode`, one of the device's `fan_modes` | fans, ACs | write FanControl `FanMode` | 422 for a mode not in `fan_modes`. |
+
+## Smooth on and off
+
+To switch a light smoothly, send `on` and `off` (or `toggle`): with LevelControl on the same endpoint, Matter has the
+device itself fade over `OnOffTransitionTime` and then put back the level it had (Application Clusters § 1.6.4.1.1).
+Fading by level instead loses the brightness: `moveToLevelWithOnOff` to the minimum switches the light off **at** the
+minimum, and that is where the next `on` finds it.
+
+- `OnOffTransitionTime` is optional. Without it there is no `fade_seconds`, and the device fades in its own way or not
+  at all.
+- A device with a fixed `OnLevel` comes back at that level, not at the last one.
+- **Don't switch again while a fade is running.** The specification has an interrupted fade keep the original level, but
+  the reference firmware (connectedhomeip, checked at 1.5.0) stores the level it was at: `off` during a fade-in makes
+  the light come back dimmer, and `on` during a fade-out is ignored.
 
 ## Validation rules
 

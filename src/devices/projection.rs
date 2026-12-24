@@ -10,9 +10,10 @@ use crate::devices::attributes::{
 use crate::devices::capabilities::supports;
 use crate::devices::units::{
     battery_percent, cie_from_matter, from_254, from_hundredths, level_to_percent, lux_from_matter,
-    mireds_to_kelvin, open_percent,
+    mireds_to_kelvin, open_percent, tenths_to_seconds,
 };
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
+use crate::matter::clusters::descriptor::DeviceTypeStruct;
 use crate::matter::clusters::fan_control;
 use crate::matter::clusters::occupancy_sensing::{self, OccupancyBitmap};
 use crate::matter::clusters::on_off::{self, StartUpOnOffEnum};
@@ -27,8 +28,8 @@ use crate::matter::device_types::DeviceType;
 use crate::matter::protocol::{EndpointId, MatterNode};
 use crate::models::action::ActionKind;
 use crate::models::device::{
-    Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, FanMode, PowerOnBehavior, Setpoint,
-    ThermostatMode, ThermostatRunning,
+    Color, ColorTemperature, DeviceId, DeviceKind, DeviceState, DeviceSubtype, FanMode,
+    PowerOnBehavior, Setpoint, ThermostatMode, ThermostatRunning,
 };
 
 // Pure functions from a Matter node to its devices: no I/O, no state.
@@ -67,20 +68,19 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         },
         name: None,
         kind,
+        subtype: subtype(kind, &device_types),
         online: connected && node.available && reachable(node, endpoint_id),
         on: attribute::<on_off::OnOff>(node, endpoint_id),
         power_on_behavior: has::<on_off::StartUpOnOff>(node, endpoint_id).then(|| {
             attribute::<on_off::StartUpOnOff>(node, endpoint_id).and_then(power_on_behavior)
         }),
+        fade_seconds: attribute::<level_control::OnOffTransitionTime>(node, endpoint_id)
+            .map(tenths_to_seconds),
         brightness: reading::<level_control::CurrentLevel, _, _>(node, endpoint_id, |level| {
             level_to_percent(level, min_level, max_level)
         }),
         color_temperature: color_temperature(node, endpoint_id),
-        // A light with only colour temperature still reports `ColorMode`.
-        color: (has::<color_control::CurrentHue>(node, endpoint_id)
-            || has::<color_control::CurrentX>(node, endpoint_id))
-        .then(|| color(node, endpoint_id))
-        .flatten(),
+        color: color(node, endpoint_id),
         temperature: reading::<temperature_measurement::MeasuredValue, _, _>(
             node,
             endpoint_id,
@@ -195,6 +195,40 @@ fn kind(device_type: DeviceType) -> Option<DeviceKind> {
     }
 }
 
+// Plugs and mounted relays by the heuristic of the Matter 1.4.2 Device Library
+// (§ 5.1, § 5.2): mounted ones have had their own device types since 1.4, often
+// next to the plug's for older clients. Before the plug types' revisions of
+// 1.4.2 (4 on/off, 5 dimmable) mounted relays were declared as plugs too, so
+// those could be either.
+fn subtype(kind: DeviceKind, device_types: &[DeviceTypeStruct]) -> Option<DeviceSubtype> {
+    let revision = |wanted: DeviceType| {
+        device_types
+            .iter()
+            .find(|device_type| device_type.device_type == wanted)
+            .map(|device_type| device_type.revision)
+    };
+    let listed = |device_type| revision(device_type).is_some();
+    let since = |device_type, first| revision(device_type).is_some_and(|found| found >= first);
+    match kind {
+        DeviceKind::Relay
+            if listed(DeviceType::MountedOnOffControl)
+                || listed(DeviceType::MountedDimmableLoadControl) =>
+        {
+            Some(DeviceSubtype::Mounted)
+        }
+        DeviceKind::Relay
+            if since(DeviceType::OnOffPlugInUnit, 4)
+                || since(DeviceType::DimmablePlugInUnit, 5) =>
+        {
+            Some(DeviceSubtype::Plug)
+        }
+        DeviceKind::Thermostat if listed(DeviceType::RoomAirConditioner) => {
+            Some(DeviceSubtype::AirConditioner)
+        }
+        _ => None,
+    }
+}
+
 // Whether a device behind a bridge can be reached, by the `Reachable` of its
 // bridged node: its own endpoint, or for a composed device the endpoint whose
 // parts include it. True for devices not behind a bridge.
@@ -297,6 +331,12 @@ fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color
 }
 
 fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
+    // A light with only colour temperature still reports `ColorMode`.
+    if !has::<color_control::CurrentHue>(node, endpoint_id)
+        && !has::<color_control::CurrentX>(node, endpoint_id)
+    {
+        return None;
+    }
     Some(
         match attribute::<color_control::ColorMode>(node, endpoint_id)? {
             ColorModeEnum::CurrentHueAndCurrentSaturation => {

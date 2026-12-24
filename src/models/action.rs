@@ -37,6 +37,12 @@ pub enum Action {
     SetPowerOnBehavior {
         power_on_behavior: PowerOnBehavior,
     },
+    // How long `on`, `off`, `toggle` and brightness changes take to fade; to
+    // the tenth of a second.
+    SetFade {
+        #[schemars(range(min = 0.0, max = 6553.4))]
+        seconds: f64,
+    },
     // Also switches the device on.
     SetBrightness {
         #[schemars(range(min = 1, max = 100))]

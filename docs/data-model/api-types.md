@@ -90,9 +90,11 @@ doesn't have them and `null` when it has them without a value. `name` is always 
 | `id` | string `"5:1"` | `DeviceId` | always |
 | `name` | string \| null | `Option<String>` (`serialize_always`) | `null` until named |
 | `kind` | `light` \| `relay` \| `cover` \| `thermostat` \| `fan` \| `sensor` | `DeviceKind` | always |
+| `subtype` | `plug` \| `mounted` \| `air_conditioner` | `Option<DeviceSubtype>` | absent |
 | `online` | bool | `bool` | always |
 | `on` | bool | `Option<bool>` | absent |
 | `power_on_behavior` | `off` \| `on` \| `toggle` \| `previous` \| null | `Option<Option<PowerOnBehavior>>` | absent / null (unknown value) |
+| `fade_seconds` | number s | `Option<f64>` | absent |
 | `brightness` | 1–100 \| null | `Option<Option<u8>>` | absent / null |
 | `color_temperature` | `{kelvin, min_kelvin, max_kelvin}` | `Option<ColorTemperature>` | absent |
 | `color` | `{mode: "hs", hue, saturation}` \| `{mode: "xy", x, y}` \| `{mode: "temperature"}` | `Option<Color>` | absent |
@@ -119,6 +121,7 @@ doesn't have them and `null` when it has them without a value. `name` is always 
 | Enum | Values | Matter mapping |
 |---|---|---|
 | `DeviceKind` | `light`, `relay`, `cover`, `thermostat`, `fan`, `sensor` (precedence order) | from device types |
+| `DeviceSubtype` | `plug`, `mounted`, `air_conditioner` | from device types and their revisions |
 | `ThermostatMode` | `off`=0, `auto`=1, `cool`=3, `heat`=4, `emergency_heat`=5, `precooling`=6, `fan_only`=7, `dry`=8, `sleep`=9 | Thermostat `SystemMode`, same numbers (`num_enum`) |
 | `FanMode` | `off`=0, `low`=1, `medium`=2, `high`=3, `on`=4, `auto`=5, `smart`=6 | FanControl `FanMode`, same numbers |
 | `PowerOnBehavior` | `off`, `on`, `toggle`, `previous` | OnOff `StartUpOnOff` 0/1/2/`null` |
@@ -139,22 +142,23 @@ doesn't have them and `null` when it has them without a value. `name` is always 
 | 3 | `toggle` | |
 | 4 | `on_for` | `seconds: u16` (1–6553) |
 | 5 | `set_power_on_behavior` | `power_on_behavior: PowerOnBehavior` |
-| 6 | `set_brightness` | `brightness: u8` (1–100) |
-| 7 | `set_brightness_only` | `brightness: u8` (1–100) |
-| 8 | `set_color_temperature` | `kelvin: u16` |
-| 9 | `set_color_hs` | `hue: u16` (0–360), `saturation: u8` (0–100) |
-| 10 | `set_color_xy` | `x: f64`, `y: f64` (0–1) |
-| 11 | `identify` | `seconds: u16` |
-| 12 | `trigger_effect` | `effect: IdentifyEffect` |
-| 13 | `open` | |
-| 14 | `close` | |
-| 15 | `stop` | |
-| 16 | `set_position` | `position: u8` (0–100) |
-| 17 | `set_tilt` | `tilt: u8` (0–100) |
-| 18 | `set_mode` | `mode: ThermostatMode` |
-| 19 | `set_heating_setpoint` | `celsius: f64` |
-| 20 | `set_cooling_setpoint` | `celsius: f64` |
-| 21 | `set_fan_mode` | `fan_mode: FanMode` |
+| 6 | `set_fade` | `seconds: f64` (0–6553.4) |
+| 7 | `set_brightness` | `brightness: u8` (1–100) |
+| 8 | `set_brightness_only` | `brightness: u8` (1–100) |
+| 9 | `set_color_temperature` | `kelvin: u16` |
+| 10 | `set_color_hs` | `hue: u16` (0–360), `saturation: u8` (0–100) |
+| 11 | `set_color_xy` | `x: f64`, `y: f64` (0–1) |
+| 12 | `identify` | `seconds: u16` |
+| 13 | `trigger_effect` | `effect: IdentifyEffect` |
+| 14 | `open` | |
+| 15 | `close` | |
+| 16 | `stop` | |
+| 17 | `set_position` | `position: u8` (0–100) |
+| 18 | `set_tilt` | `tilt: u8` (0–100) |
+| 19 | `set_mode` | `mode: ThermostatMode` |
+| 20 | `set_heating_setpoint` | `celsius: f64` |
+| 21 | `set_cooling_setpoint` | `celsius: f64` |
+| 22 | `set_fan_mode` | `fan_mode: FanMode` |
 
 ## Presets
 

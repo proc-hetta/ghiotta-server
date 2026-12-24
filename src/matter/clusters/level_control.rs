@@ -22,6 +22,13 @@ numeric_bitmap!(OptionsBitmap);
 attribute!(CurrentLevel, 0x0000, Option<u8>);
 attribute!(MinLevel, 0x0002, u8);
 attribute!(MaxLevel, 0x0003, u8);
+// How long the On/Off cluster's commands take to fade, in tenths of a second.
+// All optional; the last two override the first in one direction, unless they
+// are `None`. The first is also the default `transition_time` of the commands
+// below.
+attribute!(OnOffTransitionTime, 0x0010, u16, writable);
+attribute!(OnTransitionTime, 0x0012, Option<u16>, writable);
+attribute!(OffTransitionTime, 0x0013, Option<u16>, writable);
 
 // `options_mask` selects which bits of `options_override` apply to this
 // command. `transition_time` is sent in tenths of a second; `None` uses the

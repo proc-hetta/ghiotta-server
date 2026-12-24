@@ -46,7 +46,7 @@ the command (matterjs-server answers `NodeNotReady` → 503 quickly, or the devi
 
 | Action | Payload | Why |
 |---|---|---|
-| `set_brightness` | `moveToLevelWithOnOff {level, transitionTime: null, optionsMask: 0, optionsOverride: 0}` | `WithOnOff` switches the light on; `null` transition = the device's default |
+| `set_brightness` | `moveToLevelWithOnOff {level, transitionTime: null, optionsMask: 0, optionsOverride: 0}` | `WithOnOff` switches the light on; `null` transition = `OnOffTransitionTime` (`set_fade`), else the device's default |
 | `set_brightness_only` | `moveToLevel {…, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF}` | without ExecuteIfOff a light that is off would ignore it |
 | colour commands | `…, transitionTime: 0, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF` | colour transition times aren't nullable; instant change; applies while off |
 | `on_for` | `onWithTimedOff {onOffControl: 0, onTime: seconds × 10, offWaitTime: 0}` | the device runs the timer |
@@ -54,6 +54,7 @@ the command (matterjs-server answers `NodeNotReady` → 503 quickly, or the devi
 | `trigger_effect` | `triggerEffect {effectIdentifier, effectVariant: 0}` | |
 | `set_position` / `set_tilt` | `goTo…Percentage {…Percent100thsValue: (100 − pct) × 100}` | Matter counts closed |
 | `set_power_on_behavior` | write `StartUpOnOff` = 0/1/2 or `null` (`previous`) | |
+| `set_fade` | write `OnOffTransitionTime` = `round(seconds × 10)`; `null` to `OnTransitionTime` and `OffTransitionTime` if they have a value | those two win over the common time |
 | `set_mode` | write `SystemMode` (same numbers as `ThermostatMode`) | only a mode in `modes` |
 | `set_*_setpoint` | write `round(°C × 100)`, then `max(min)` and `min(max)` | not `clamp`, which panics when a device reports min > max |
 | `set_fan_mode` | write `FanMode` (same numbers as `FanMode`) | only a mode in `fan_modes` |

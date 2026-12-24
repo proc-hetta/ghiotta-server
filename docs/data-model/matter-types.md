@@ -207,7 +207,7 @@ matter.invoke(node_id, EndpointId(1), &on_off::On {}).await?;
 |---|---|---|---|
 | `identify` | 0x0003 | `IdentifyTime` (w) | `identify`, `triggerEffect` |
 | `on_off` | 0x0006 | `OnOff`, `OnTime`, `StartUpOnOff` (w) | `off`, `on`, `toggle`, `onWithTimedOff` |
-| `level_control` | 0x0008 | `CurrentLevel`, `MinLevel`, `MaxLevel` | `moveToLevel`, `moveToLevelWithOnOff` |
+| `level_control` | 0x0008 | `CurrentLevel`, `MinLevel`, `MaxLevel`, `OnOffTransitionTime` (w), `OnTransitionTime` (w), `OffTransitionTime` (w) | `moveToLevel`, `moveToLevelWithOnOff` |
 | `descriptor` | 0x001D | `DeviceTypeList`, `PartsList` | |
 | `power_source` | 0x002F | `BatPercentRemaining` | |
 | `bridged_device_basic_information` | 0x0039 | `Reachable` | |

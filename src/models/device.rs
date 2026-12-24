@@ -68,6 +68,18 @@ pub enum DeviceKind {
     Sensor,
 }
 
+// What a device is within its kind, for the kinds that cover several things.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceSubtype {
+    // A relay that is plugged into a socket.
+    Plug,
+    // A relay that is wired in: in a wall box, a ceiling, an appliance.
+    Mounted,
+    // A thermostat that is an air conditioner.
+    AirConditioner,
+}
+
 /// The complete state of one device. Optional fields are present only when the
 /// device supports them; some of them are `null` while the device reports no
 /// value.
@@ -79,6 +91,9 @@ pub struct DeviceState {
     #[serialize_always]
     pub name: Option<String>,
     pub kind: DeviceKind,
+    /// Absent when there is nothing to add to `kind`, or it can't be told: a
+    /// plug and a mounted relay made before Matter 1.4.2 may look the same.
+    pub subtype: Option<DeviceSubtype>,
     /// The node is reachable and matterjs-server is connected.
     pub online: bool,
     /// Lights and relays.
@@ -86,6 +101,11 @@ pub struct DeviceState {
     /// What the device does when power comes back; `null` for a value we
     /// don't know.
     pub power_on_behavior: Option<Option<PowerOnBehavior>>,
+    /// How long switching on and off and changing the brightness take to fade,
+    /// in seconds. Only for devices that let it be set; others may still fade
+    /// in their own time. A device may have times of its own for switching on
+    /// or off, not shown here, until `set_fade` clears them.
+    pub fade_seconds: Option<f64>,
     /// 1–100 %.
     pub brightness: Option<Option<u8>>,
     pub color_temperature: Option<ColorTemperature>,

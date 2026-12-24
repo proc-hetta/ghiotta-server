@@ -45,9 +45,11 @@ device type promises (devices don't always match their declared type):
 | `id` | always | `"node:endpoint"` |
 | `name` | always (`null` until named) | 1–64 chars, unique |
 | `kind` | always | see above |
+| `subtype` | there is something to add to `kind` | `plug`, `mounted`, `air_conditioner` (see [below](#subtypes)) |
 | `online` | always | matterjs-server connected **and** node `available` **and** bridge `Reachable` |
 | `on` | OnOff `OnOff` | bool |
 | `power_on_behavior` | OnOff `StartUpOnOff` | `off`, `on`, `toggle`, `previous` (Matter's `null`); `null` for an unknown value |
+| `fade_seconds` | LevelControl `OnOffTransitionTime` | seconds, to the tenth |
 | `brightness` | LevelControl `CurrentLevel` | 1–100 %, between `MinLevel` and `MaxLevel` |
 | `color_temperature` | `ColorTemperatureMireds` + physical min/max | `{kelvin, min_kelvin, max_kelvin}` |
 | `color` | `CurrentHue` or `CurrentX`; shape by `ColorMode` | `{mode: "hs", hue°, saturation%}`, `{mode: "xy", x, y}` or `{mode: "temperature"}` |
@@ -89,6 +91,30 @@ Examples:
 {"id":"12:1","name":"Hall sensor","kind":"sensor","online":true,"temperature":19.84,"humidity":48.2,
  "battery":85,"actions":["identify"]}
 ```
+
+### Subtypes
+
+`subtype` tells apart things of the same `kind`, mostly to show the right icon. It is absent when `kind` says it all or
+the difference can't be known.
+
+| `subtype` | `kind` | When the endpoint lists |
+|---|---|---|
+| `mounted` | `relay` | MountedOnOffControl or MountedDimmableLoadControl, alone or next to a plug type |
+| `plug` | `relay` | only OnOffPlugInUnit revision ≥ 4 or DimmablePlugInUnit revision ≥ 5 |
+| *absent* | `relay` | only a plug type of an earlier revision: a plug **or** a mounted relay |
+| `air_conditioner` | `thermostat` | RoomAirConditioner |
+
+The rules for relays are the heuristic of the Matter 1.4.2 Device Library (§ 5.1 and § 5.2): mounted relays had no
+device type of their own before Matter 1.4 and declared themselves as plugs.
+
+### Fading
+
+`fade_seconds` is how long `on`, `off`, `toggle` and brightness changes take to fade, on devices that let it be set
+(`set_fade`). A device may also have `OnTransitionTime` and `OffTransitionTime`, which win over it when switching on or
+off; they aren't shown, so `fade_seconds` may differ from the real on/off fade until `set_fade` clears them. The
+device does the fading and goes back to the brightness it had: see
+[Smooth on and off](actions.md#smooth-on-and-off). The attribute isn't non-volatile in the specification, so a device
+may go back to its default after a power cut.
 
 ### Thermostat modes
 

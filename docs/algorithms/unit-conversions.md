@@ -60,6 +60,7 @@ flowchart LR
 | °C → hundredths | `round(c × 100)` | outside `int16` → rejected (422) |
 | lux | `10^((v − 1) / 10000)`, 1 decimal | 0 = below range → 0 |
 | battery | `ceil(min(v, 200) / 2)` | 1 half-percent → 1 % |
+| tenths of a second ↔ seconds | `v / 10`, `round(s × 10)` | outside 0–0xFFFE → rejected (422) |
 | % closed ×100 → % open | `100 − round(min(v, 10000) / 100)` | |
 | % open → % closed ×100 | `(100 − min(pct, 100)) × 100` | |
 | pressure | unchanged: Matter's 0.1 kPa **is** hPa | |

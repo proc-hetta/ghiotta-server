@@ -63,8 +63,10 @@ serialized with `serde_with::skip_serializing_none`):
 | Field | Derivation |
 |---|---|
 | `online` | `connected && node.available && reachable(node, ep)` |
+| `subtype` | by kind and the types' revisions, see [Subtypes](../features/devices.md#subtypes) |
 | `on` | OnOff `OnOff` |
 | `power_on_behavior` | present iff `StartUpOnOff` present; `null` → `previous`; 0/1/2 → `off`/`on`/`toggle`; unknown → `null` |
+| `fade_seconds` | `OnOffTransitionTime` ÷ 10; `OnTransitionTime` and `OffTransitionTime`, which win over it, are ignored |
 | `brightness` | `reading(CurrentLevel, level_to_percent(·, MinLevel or 1, MaxLevel or 254))` |
 | `color_temperature` | needs `ColorTemperatureMireds` and both physical limits: `kelvin = K(mireds)`, `min_kelvin = K(max mireds)`, `max_kelvin = K(min mireds)` (more mireds = warmer) |
 | `color` | only if `CurrentHue` or `CurrentX` present; by `ColorMode`: 0 → HS from hue/saturation, 1 → XY, 2 → `temperature`; unknown mode → absent |

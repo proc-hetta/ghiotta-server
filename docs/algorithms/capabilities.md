@@ -14,7 +14,7 @@ dump like the rest: `AcceptedCommandList` (0xFFF9), `AttributeList` (0xFFFB), `F
 ```mermaid
 flowchart TD
     a(["supports(node, ep, action)"]) --> t{"action sends a command<br/>or writes an attribute?"}
-    t -->|"writes an attribute<br/>(set_power_on_behavior, set_mode,<br/>set_*_setpoint, set_fan_mode)"| has["has the attribute?"]
+    t -->|"writes an attribute<br/>(set_power_on_behavior, set_fade, set_mode,<br/>set_*_setpoint, set_fan_mode)"| has["has the attribute?"]
     t -->|"trigger_effect"| listed{"AcceptedCommandList<br/>of Identify readable?"}
     listed -->|"yes"| inl["command in the list?"]
     listed -->|"no / malformed"| no["false (optional, no attribute of its own)"]
@@ -46,6 +46,7 @@ proxy and `FeatureMap` isn't needed.
 | `set_position` | WindowCovering · `goToLiftPercentage` 0x05 | `CurrentPositionLiftPercent100ths` |
 | `set_tilt` | WindowCovering · `goToTiltPercentage` 0x08 | `CurrentPositionTiltPercent100ths` |
 | `set_power_on_behavior` | write OnOff `StartUpOnOff` | presence of `StartUpOnOff` |
+| `set_fade` | write LevelControl `OnOffTransitionTime` | presence of it |
 | `set_mode` | write Thermostat `SystemMode` | presence of `SystemMode` |
 | `set_heating_setpoint` | write `OccupiedHeatingSetpoint` | presence of it |
 | `set_cooling_setpoint` | write `OccupiedCoolingSetpoint` | presence of it |

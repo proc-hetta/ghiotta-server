@@ -92,6 +92,24 @@ pub(super) fn lux_from_matter(value: u16) -> f64 {
     (lux * 10.0).round() / 10.0
 }
 
+// Tenths of a second ↔ seconds. `None` for a time Matter can't express: tenths
+// stop at 0xFFFE, as 0xFFFF is the null value of nullable fields.
+pub(super) fn tenths_to_seconds(tenths: u16) -> f64 {
+    f64::from(tenths) / 10.0
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "checked to be within 0..=0xFFFE first"
+)]
+pub(super) fn seconds_to_tenths(seconds: f64) -> Option<u16> {
+    let tenths = (seconds * 10.0).round();
+    (0.0..=f64::from(0xFFFE_u16))
+        .contains(&tenths)
+        .then_some(tenths as u16)
+}
+
 // Half-percent steps (0–200) → %, rounded up.
 pub(super) fn battery_percent(half_percent: u8) -> u8 {
     half_percent.min(200).div_ceil(2)
