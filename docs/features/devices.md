@@ -53,6 +53,7 @@ device type promises (devices don't always match their declared type):
 | `brightness` | LevelControl `CurrentLevel` | 1–100 %, between `MinLevel` and `MaxLevel` |
 | `color_temperature` | `ColorTemperatureMireds` + physical min/max | `{kelvin, min_kelvin, max_kelvin}` |
 | `color` | `CurrentHue` or `CurrentX`; shape by `ColorMode` | `{mode: "hs", hue°, saturation%}`, `{mode: "xy", x, y}` or `{mode: "temperature"}` |
+| `color_loop` | ColorControl `ColorLoopActive` | bool: the light is cycling through the hues, and `color` follows it |
 | `temperature` | TemperatureMeasurement `MeasuredValue`, else Thermostat `LocalTemperature` | °C |
 | `humidity` | RelativeHumidityMeasurement `MeasuredValue` | % |
 | `pressure` | PressureMeasurement `MeasuredValue` | hPa |

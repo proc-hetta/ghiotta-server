@@ -98,6 +98,7 @@ doesn't have them and `null` when it has them without a value. `name` is always 
 | `brightness` | 1–100 \| null | `Option<Option<u8>>` | absent / null |
 | `color_temperature` | `{kelvin, min_kelvin, max_kelvin}` | `Option<ColorTemperature>` | absent |
 | `color` | `{mode: "hs", hue, saturation}` \| `{mode: "xy", x, y}` \| `{mode: "temperature"}` | `Option<Color>` | absent |
+| `color_loop` | bool | `Option<bool>` | absent |
 | `temperature` | number °C \| null | `Option<Option<f64>>` | absent / null |
 | `humidity` | number % \| null | `Option<Option<f64>>` | absent / null |
 | `pressure` | integer hPa \| null | `Option<Option<i16>>` | absent / null |
@@ -148,17 +149,18 @@ doesn't have them and `null` when it has them without a value. `name` is always 
 | 9 | `set_color_temperature` | `kelvin: u16` |
 | 10 | `set_color_hs` | `hue: u16` (0–360), `saturation: u8` (0–100) |
 | 11 | `set_color_xy` | `x: f64`, `y: f64` (0–1) |
-| 12 | `identify` | `seconds: u16` |
-| 13 | `trigger_effect` | `effect: IdentifyEffect` |
-| 14 | `open` | |
-| 15 | `close` | |
-| 16 | `stop` | |
-| 17 | `set_position` | `position: u8` (0–100) |
-| 18 | `set_tilt` | `tilt: u8` (0–100) |
-| 19 | `set_mode` | `mode: ThermostatMode` |
-| 20 | `set_heating_setpoint` | `celsius: f64` |
-| 21 | `set_cooling_setpoint` | `celsius: f64` |
-| 22 | `set_fan_mode` | `fan_mode: FanMode` |
+| 12 | `set_color_loop` | `active: bool` |
+| 13 | `identify` | `seconds: u16` |
+| 14 | `trigger_effect` | `effect: IdentifyEffect` |
+| 15 | `open` | |
+| 16 | `close` | |
+| 17 | `stop` | |
+| 18 | `set_position` | `position: u8` (0–100) |
+| 19 | `set_tilt` | `tilt: u8` (0–100) |
+| 20 | `set_mode` | `mode: ThermostatMode` |
+| 21 | `set_heating_setpoint` | `celsius: f64` |
+| 22 | `set_cooling_setpoint` | `celsius: f64` |
+| 23 | `set_fan_mode` | `fan_mode: FanMode` |
 
 ## Presets
 

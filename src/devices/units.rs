@@ -43,6 +43,11 @@ pub(super) fn from_254(value: u8, to: u16) -> u16 {
     u16::try_from((value * u32::from(to) + 127) / 254).unwrap_or(to)
 }
 
+// 0–65535 → 0–360, rounded.
+pub(super) fn enhanced_hue_to_degrees(hue: u16) -> u16 {
+    u16::try_from((u32::from(hue) * 360 + 32_767) / 65_535).unwrap_or(360)
+}
+
 // 0–`from` → 0–254, rounded; the inverse of `from_254`.
 pub(super) fn to_254(value: u16, from: u16) -> u8 {
     let from = u32::from(from);

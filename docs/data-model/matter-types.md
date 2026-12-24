@@ -215,7 +215,7 @@ matter.invoke(node_id, EndpointId(1), &on_off::On {}).await?;
 | `window_covering` | 0x0102 | `OperationalStatus`, `TargetPositionLiftPercent100ths`, `CurrentPositionLiftPercent100ths`, `CurrentPositionTiltPercent100ths` | `upOrOpen`, `downOrClose`, `stopMotion`, `goToLiftPercentage`, `goToTiltPercentage` |
 | `thermostat` | 0x0201 | `LocalTemperature`, `OccupiedCooling/HeatingSetpoint` (w), `Min/Max Heat/Cool SetpointLimit`, `MinSetpointDeadBand`, `ControlSequenceOfOperation`, `SystemMode` (w), `ThermostatRunningState` | |
 | `fan_control` | 0x0202 | `FanMode` (w), `FanModeSequence` | |
-| `color_control` | 0x0300 | `CurrentHue`, `CurrentSaturation`, `CurrentX`, `CurrentY`, `ColorTemperatureMireds`, `ColorMode`, `ColorTempPhysicalMin/MaxMireds` | `moveToHueAndSaturation`, `moveToColor`, `moveToColorTemperature` |
+| `color_control` | 0x0300 | `CurrentHue`, `CurrentSaturation`, `CurrentX`, `CurrentY`, `ColorTemperatureMireds`, `ColorMode`, `EnhancedCurrentHue`, `ColorLoopActive`, `ColorTempPhysicalMin/MaxMireds` | `moveToHueAndSaturation`, `moveToColor`, `moveToColorTemperature`, `colorLoopSet` |
 | `illuminance_measurement` | 0x0400 | `MeasuredValue` | |
 | `pressure_measurement` | 0x0403 | `MeasuredValue` | |
 | `temperature_measurement` | 0x0402 | `MeasuredValue` | |

@@ -48,6 +48,8 @@ sequenceDiagram
 Order matters: a light accepts colour while off (ExecuteIfOff) and `set_brightness` switches it on, so colour goes
 first and the light comes on already in the right colour. A thermostat's setpoints go before its mode.
 
+A colour loop isn't saved: the preset keeps the colour the light had at that moment, and applying it stops the loop.
+
 ## Rules
 
 | Rule | Result |

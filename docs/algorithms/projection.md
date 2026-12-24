@@ -69,7 +69,8 @@ serialized with `serde_with::skip_serializing_none`):
 | `fade_seconds` | `OnOffTransitionTime` ÷ 10; `OnTransitionTime` and `OffTransitionTime`, which win over it, are ignored |
 | `brightness` | `reading(CurrentLevel, level_to_percent(·, MinLevel or 1, MaxLevel or 254))` |
 | `color_temperature` | needs `ColorTemperatureMireds` and both physical limits: `kelvin = K(mireds)`, `min_kelvin = K(max mireds)`, `max_kelvin = K(min mireds)` (more mireds = warmer) |
-| `color` | only if `CurrentHue` or `CurrentX` present; by `ColorMode`: 0 → HS from hue/saturation, 1 → XY, 2 → `temperature`; unknown mode → absent |
+| `color` | only if `CurrentHue` or `CurrentX` present; by `ColorMode`: 0 → HS from hue/saturation (the hue from `EnhancedCurrentHue` while `color_loop`, as some lights don't keep `CurrentHue` in step then), 1 → XY, 2 → `temperature`; unknown mode → absent |
+| `color_loop` | `ColorLoopActive != 0` |
 | `temperature` | TemperatureMeasurement `MeasuredValue` ÷ 100, else Thermostat `LocalTemperature` ÷ 100 |
 | `humidity` | `MeasuredValue` ÷ 100 |
 | `pressure` | `MeasuredValue` unchanged (0.1 kPa = hPa) |

@@ -40,6 +40,7 @@ proxy and `FeatureMap` isn't needed.
 | `set_color_temperature` | ColorControl · `moveToColorTemperature` 0x0A | `ColorTemperatureMireds` |
 | `set_color_hs` | ColorControl · `moveToHueAndSaturation` 0x06 | `CurrentHue` |
 | `set_color_xy` | ColorControl · `moveToColor` 0x07 | `CurrentX` |
+| `set_color_loop` | ColorControl · `colorLoopSet` 0x44 | `ColorLoopActive` |
 | `identify` | Identify · `identify` 0x00 | `IdentifyTime` |
 | `trigger_effect` | Identify · `triggerEffect` 0x40 | — (listed only if the list has it) |
 | `open` / `close` / `stop` | WindowCovering · `upOrOpen` 0x00 / `downOrClose` 0x01 / `stopMotion` 0x02 | `OperationalStatus` |

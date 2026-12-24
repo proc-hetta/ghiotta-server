@@ -53,6 +53,7 @@ flowchart LR
 | % → level | `min + round((clamp(pct, 1, 100) − 1) × (max − min) / 99)` | `max <= min` → `max`; min/max default to 1/254 |
 | mireds ↔ kelvin | `round(1 000 000 / value)` (same formula both ways) | 0 or result > 65535 → none (kelvin ≤ 15 is rejected) |
 | 0–254 → 0–N | `round(min(v, 254) × N / 254)` | hue N = 360, saturation N = 100 |
+| enhanced hue → degrees | `round(v × 360 / 65535)` | |
 | 0–N → 0–254 | `round(min(v, N) × 254 / N)` | hue 360 is sent as 0 (`hue % 360`) |
 | CIE → x/y | `round(v / 65536, 4 decimals)` | |
 | x/y → CIE | `clamp(round(v × 65536), 0, 0xFEFF)` | 0xFEFF is Matter's maximum |

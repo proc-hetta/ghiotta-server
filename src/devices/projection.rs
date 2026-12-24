@@ -9,8 +9,8 @@ use crate::devices::attributes::{
 };
 use crate::devices::capabilities::supports;
 use crate::devices::units::{
-    battery_percent, cie_from_matter, from_254, from_hundredths, level_to_percent, lux_from_matter,
-    mireds_to_kelvin, open_percent, tenths_to_seconds,
+    battery_percent, cie_from_matter, enhanced_hue_to_degrees, from_254, from_hundredths,
+    level_to_percent, lux_from_matter, mireds_to_kelvin, open_percent, tenths_to_seconds,
 };
 use crate::matter::clusters::color_control::{self, ColorModeEnum};
 use crate::matter::clusters::descriptor::DeviceTypeStruct;
@@ -50,11 +50,7 @@ pub fn devices(node: &MatterNode, connected: bool) -> Vec<DeviceState> {
 #[must_use]
 pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Option<DeviceState> {
     let device_types = attribute::<descriptor::DeviceTypeList>(node, endpoint_id)?;
-    let is = |wanted: DeviceType| {
-        device_types
-            .iter()
-            .any(|device_type| device_type.device_type == wanted)
-    };
+    let is = |wanted| device_types.iter().any(|t| t.device_type == wanted);
     let kind = device_types
         .iter()
         .filter_map(|device_type| kind(device_type.device_type))
@@ -81,6 +77,7 @@ pub fn device(node: &MatterNode, endpoint_id: EndpointId, connected: bool) -> Op
         }),
         color_temperature: color_temperature(node, endpoint_id),
         color: color(node, endpoint_id),
+        color_loop: color_loop(node, endpoint_id),
         temperature: reading::<temperature_measurement::MeasuredValue, _, _>(
             node,
             endpoint_id,
@@ -330,6 +327,22 @@ fn color_temperature(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color
     })
 }
 
+// Degrees. A colour loop turns the enhanced hue, and not every light keeps
+// `CurrentHue` in step with it. Not by `EnhancedColorMode`: some lights leave it
+// as it was when an ordinary hue is set.
+fn hue(node: &MatterNode, endpoint_id: EndpointId) -> Option<u16> {
+    if color_loop(node, endpoint_id) == Some(true)
+        && let Some(hue) = attribute::<color_control::EnhancedCurrentHue>(node, endpoint_id)
+    {
+        return Some(enhanced_hue_to_degrees(hue));
+    }
+    attribute::<color_control::CurrentHue>(node, endpoint_id).map(|hue| from_254(hue, 360))
+}
+
+fn color_loop(node: &MatterNode, endpoint_id: EndpointId) -> Option<bool> {
+    attribute::<color_control::ColorLoopActive>(node, endpoint_id).map(|active| active != 0)
+}
+
 fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
     // A light with only colour temperature still reports `ColorMode`.
     if !has::<color_control::CurrentHue>(node, endpoint_id)
@@ -340,10 +353,9 @@ fn color(node: &MatterNode, endpoint_id: EndpointId) -> Option<Color> {
     Some(
         match attribute::<color_control::ColorMode>(node, endpoint_id)? {
             ColorModeEnum::CurrentHueAndCurrentSaturation => {
-                let hue = attribute::<color_control::CurrentHue>(node, endpoint_id)?;
                 let saturation = attribute::<color_control::CurrentSaturation>(node, endpoint_id)?;
                 Color::Hs {
-                    hue: from_254(hue, 360),
+                    hue: hue(node, endpoint_id)?,
                     saturation: u8::try_from(from_254(saturation, 100)).unwrap_or(100),
                 }
             }

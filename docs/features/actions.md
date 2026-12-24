@@ -42,6 +42,7 @@ sequenceDiagram
 | `set_color_temperature` | `kelvin` > 15 | CT lights | ColorControl `moveToColorTemperature` | Clamped to the light's physical range. Applied even while off. |
 | `set_color_hs` | `hue` 0–360, `saturation` 0–100 | HS lights | ColorControl `moveToHueAndSaturation` | 360° = 0°. Applied even while off. |
 | `set_color_xy` | `x`, `y` 0–1 | XY lights | ColorControl `moveToColor` | CIE 1931. Applied even while off. |
+| `set_color_loop` | `active`: bool | lights with the ColorLoop feature | ColorControl `colorLoopSet` | One turn of the hues in 25 s. Applied even while off. See [Colour loop](#colour-loop). |
 | `identify` | `seconds` (0 stops) | devices with Identify | Identify `identify` | |
 | `trigger_effect` | `effect`: `blink`, `breathe`, `okay`, `channel_change`, `finish`, `stop` | only if the device lists the command | Identify `triggerEffect` | `finish` ends after the current cycle, `stop` at once. |
 | `open` | | covers | WindowCovering `upOrOpen` | |
@@ -67,6 +68,17 @@ minimum, and that is where the next `on` finds it.
 - **Don't switch again while a fade is running.** The specification has an interrupted fade keep the original level, but
   the reference firmware (connectedhomeip, checked at 1.5.0) stores the level it was at: `off` during a fade-in makes
   the light come back dimmer, and `on` during a fade-out is ignored.
+
+## Colour loop
+
+`set_color_loop` with `active: true` has the light cycle through all the hues by itself, until `active: false` or until
+another colour is set.
+
+- The loop only turns the hue, so a light showing white (or in XY or colour temperature mode) is first given full
+  saturation. A light already showing a hue keeps its saturation.
+- **Stopping doesn't bring the white back.** Matter restores only the hue from before the loop: a light that was white
+  is left on a saturated colour. Set the colour temperature instead of stopping the loop to go back to white.
+- A preset doesn't save the loop, only the colour of the moment; applying it stops the loop.
 
 ## Validation rules
 

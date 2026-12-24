@@ -11,7 +11,8 @@ use crate::devices::units::{
 };
 use crate::matter::MatterClient;
 use crate::matter::clusters::color_control::{
-    self, MoveToColor, MoveToColorTemperature, MoveToHueAndSaturation,
+    self, ColorLoopActionEnum, ColorLoopDirectionEnum, ColorLoopSet, ColorModeEnum, MoveToColor,
+    MoveToColorTemperature, MoveToHueAndSaturation, UpdateFlagsBitmap,
 };
 use crate::matter::clusters::fan_control::{self, FanModeEnum};
 use crate::matter::clusters::identify::{
@@ -34,6 +35,9 @@ use crate::models::device::{FanMode, PowerOnBehavior, ThermostatMode};
 const COLOR_OPTIONS: color_control::OptionsBitmap = color_control::OptionsBitmap::EXECUTE_IF_OFF;
 // Colour commands have no "device default" transition; change at once.
 const COLOR_TRANSITION: Duration = Duration::ZERO;
+// Seconds per turn: the default of Matter before 1.4.2, which left it to the
+// device.
+const COLOR_LOOP_TIME: u16 = 25;
 // `OnWithTimedOff` counts tenths of a second up to 0xFFFE.
 const MAX_ON_SECONDS: u16 = 6553;
 
@@ -83,6 +87,7 @@ pub(super) async fn perform(
         Action::SetColorTemperature { kelvin } => send.color_temperature(kelvin).await,
         Action::SetColorHs { hue, saturation } => send.color_hs(hue, saturation).await,
         Action::SetColorXy { x, y } => send.color_xy(x, y).await,
+        Action::SetColorLoop { active } => send.color_loop(active).await,
         Action::Identify { seconds } => {
             send.command(&Identify {
                 identify_time: Duration::from_secs(u64::from(seconds)),
@@ -229,6 +234,7 @@ impl Sender<'_> {
         let max =
             attribute::<color_control::ColorTempPhysicalMaxMireds>(self.node, self.endpoint_id);
         let mireds = min.map_or(mireds, |min| mireds.max(min));
+        self.end_color_loop().await?;
         self.command(&MoveToColorTemperature {
             color_temperature_mireds: max.map_or(mireds, |max| mireds.min(max)),
             transition_time: COLOR_TRANSITION,
@@ -241,10 +247,17 @@ impl Sender<'_> {
     async fn color_hs(&self, hue: u16, saturation: u8) -> Result<(), DeviceError> {
         check(hue <= 360, "hue must be 0–360")?;
         check(saturation <= 100, "saturation must be 0–100")?;
+        self.end_color_loop().await?;
+        // 360° is the same hue as 0°.
+        self.hue_and_saturation(to_254(hue % 360, 360), to_254(u16::from(saturation), 100))
+            .await
+    }
+
+    // Both 0–254.
+    async fn hue_and_saturation(&self, hue: u8, saturation: u8) -> Result<(), DeviceError> {
         self.command(&MoveToHueAndSaturation {
-            // 360° is the same hue as 0°.
-            hue: to_254(hue % 360, 360),
-            saturation: to_254(u16::from(saturation), 100),
+            hue,
+            saturation,
             transition_time: COLOR_TRANSITION,
             options_mask: COLOR_OPTIONS,
             options_override: COLOR_OPTIONS,
@@ -258,10 +271,63 @@ impl Sender<'_> {
             unit.contains(&x) && unit.contains(&y),
             "x and y must be 0–1",
         )?;
+        self.end_color_loop().await?;
         self.command(&MoveToColor {
             color_x: cie_to_matter(x),
             color_y: cie_to_matter(y),
             transition_time: COLOR_TRANSITION,
+            options_mask: COLOR_OPTIONS,
+            options_override: COLOR_OPTIONS,
+        })
+        .await
+    }
+
+    async fn color_loop(&self, active: bool) -> Result<(), DeviceError> {
+        if !active {
+            return self
+                .color_loop_set(UpdateFlagsBitmap::empty(), ColorLoopActionEnum::Deactivate)
+                .await;
+        }
+        // The loop only turns the hue: a white light would stay white, and some
+        // don't leave the colour temperature mode by themselves.
+        let hue = attribute::<color_control::CurrentHue>(self.node, self.endpoint_id);
+        let saturation = attribute::<color_control::CurrentSaturation>(self.node, self.endpoint_id);
+        let mode = attribute::<color_control::ColorMode>(self.node, self.endpoint_id);
+        let is_coloured = mode == Some(ColorModeEnum::CurrentHueAndCurrentSaturation)
+            && saturation.is_some_and(|saturation| saturation > 0);
+        if let Some(hue) = hue
+            && !is_coloured
+        {
+            self.hue_and_saturation(hue, 254).await?;
+        }
+        self.color_loop_set(
+            UpdateFlagsBitmap::UPDATE_DIRECTION | UpdateFlagsBitmap::UPDATE_TIME,
+            ColorLoopActionEnum::ActivateFromEnhancedCurrentHue,
+        )
+        .await
+    }
+
+    // Setting a colour stops the loop, but some lights go on reporting it as
+    // active unless told to end it. Not only if `ColorLoopActive` says so: a
+    // loop just started may not have been reported yet.
+    async fn end_color_loop(&self) -> Result<(), DeviceError> {
+        if supports(self.node, self.endpoint_id, ActionKind::SetColorLoop) {
+            self.color_loop(false).await?;
+        }
+        Ok(())
+    }
+
+    async fn color_loop_set(
+        &self,
+        flags: UpdateFlagsBitmap,
+        action: ColorLoopActionEnum,
+    ) -> Result<(), DeviceError> {
+        self.command(&ColorLoopSet {
+            update_flags: flags | UpdateFlagsBitmap::UPDATE_ACTION,
+            action,
+            direction: ColorLoopDirectionEnum::Increment,
+            time: COLOR_LOOP_TIME,
+            start_hue: 0,
             options_mask: COLOR_OPTIONS,
             options_override: COLOR_OPTIONS,
         })

@@ -31,6 +31,37 @@ bitflags! {
 
 numeric_bitmap!(OptionsBitmap);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, Serialize)]
+#[serde(into = "u8")]
+#[repr(u8)]
+pub enum ColorLoopActionEnum {
+    Deactivate = 0,
+    ActivateFromColorLoopStartEnhancedHue = 1,
+    ActivateFromEnhancedCurrentHue = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, Serialize)]
+#[serde(into = "u8")]
+#[repr(u8)]
+pub enum ColorLoopDirectionEnum {
+    Decrement = 0,
+    Increment = 1,
+}
+
+bitflags! {
+    // Which fields of `ColorLoopSet` apply.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+    #[serde(into = "u8")]
+    pub struct UpdateFlagsBitmap: u8 {
+        const UPDATE_ACTION = 1 << 0;
+        const UPDATE_DIRECTION = 1 << 1;
+        const UPDATE_TIME = 1 << 2;
+        const UPDATE_START_HUE = 1 << 3;
+    }
+}
+
+numeric_bitmap!(UpdateFlagsBitmap);
+
 // Hue and saturation 0–254; x and y are CIE 1931 values × 65536.
 attribute!(CurrentHue, 0x0000, u8);
 attribute!(CurrentSaturation, 0x0001, u8);
@@ -38,6 +69,10 @@ attribute!(CurrentX, 0x0003, u16);
 attribute!(CurrentY, 0x0004, u16);
 attribute!(ColorTemperatureMireds, 0x0007, u16);
 attribute!(ColorMode, 0x0008, ColorModeEnum);
+// 0–65535 is a full turn.
+attribute!(EnhancedCurrentHue, 0x4000, u16);
+// 0 or 1.
+attribute!(ColorLoopActive, 0x4002, u8);
 attribute!(ColorTempPhysicalMinMireds, 0x400B, u16);
 attribute!(ColorTempPhysicalMaxMireds, 0x400C, u16);
 
@@ -81,3 +116,18 @@ pub struct MoveToHueAndSaturation {
 }
 
 command!(MoveToHueAndSaturation, 0x06, "moveToHueAndSaturation");
+
+// `time` is in seconds per full turn, `start_hue` an enhanced hue.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorLoopSet {
+    pub update_flags: UpdateFlagsBitmap,
+    pub action: ColorLoopActionEnum,
+    pub direction: ColorLoopDirectionEnum,
+    pub time: u16,
+    pub start_hue: u16,
+    pub options_mask: OptionsBitmap,
+    pub options_override: OptionsBitmap,
+}
+
+command!(ColorLoopSet, 0x44, "colorLoopSet");

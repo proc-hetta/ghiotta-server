@@ -1,6 +1,6 @@
 use crate::devices::attributes::{has, log_malformed};
 use crate::matter::clusters::color_control::{
-    self, MoveToColor, MoveToColorTemperature, MoveToHueAndSaturation,
+    self, ColorLoopSet, MoveToColor, MoveToColorTemperature, MoveToHueAndSaturation,
 };
 use crate::matter::clusters::fan_control;
 use crate::matter::clusters::identify::{self, Identify, TriggerEffect};
@@ -40,6 +40,9 @@ pub(super) fn supports(node: &MatterNode, endpoint_id: EndpointId, action: Actio
         }
         ActionKind::SetColorXy => {
             accepts::<MoveToColor, color_control::CurrentX>(node, endpoint_id)
+        }
+        ActionKind::SetColorLoop => {
+            accepts::<ColorLoopSet, color_control::ColorLoopActive>(node, endpoint_id)
         }
         ActionKind::Identify => accepts::<Identify, identify::IdentifyTime>(node, endpoint_id),
         // Optional, with no attribute of its own: only if listed.

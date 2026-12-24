@@ -49,6 +49,9 @@ the command (matterjs-server answers `NodeNotReady` → 503 quickly, or the devi
 | `set_brightness` | `moveToLevelWithOnOff {level, transitionTime: null, optionsMask: 0, optionsOverride: 0}` | `WithOnOff` switches the light on; `null` transition = `OnOffTransitionTime` (`set_fade`), else the device's default |
 | `set_brightness_only` | `moveToLevel {…, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF}` | without ExecuteIfOff a light that is off would ignore it |
 | colour commands | `…, transitionTime: 0, optionsMask: EXECUTE_IF_OFF, optionsOverride: EXECUTE_IF_OFF` | colour transition times aren't nullable; instant change; applies while off |
+| colour commands, on a light with `set_color_loop` | `colorLoopSet {updateFlags: UPDATE_ACTION, action: 0, …}` first | some lights go on reporting the loop as active after a colour change; always sent, as a loop just started may not be in the cache yet |
+| `set_color_loop` on | `moveToHueAndSaturation {hue: current, saturation: 254, …}` if the light isn't showing a hue, then `colorLoopSet {updateFlags: ACTION, DIRECTION, TIME, action: 2, direction: 1, time: 25, …}` | the loop only turns the hue; action 2 starts from the current one |
+| `set_color_loop` off | `colorLoopSet {updateFlags: UPDATE_ACTION, action: 0, …}` | the light restores the hue from before |
 | `on_for` | `onWithTimedOff {onOffControl: 0, onTime: seconds × 10, offWaitTime: 0}` | the device runs the timer |
 | `identify` | `identify {identifyTime: seconds}` | whole seconds |
 | `trigger_effect` | `triggerEffect {effectIdentifier, effectVariant: 0}` | |

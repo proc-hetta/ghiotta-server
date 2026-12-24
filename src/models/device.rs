@@ -110,6 +110,9 @@ pub struct DeviceState {
     pub brightness: Option<Option<u8>>,
     pub color_temperature: Option<ColorTemperature>,
     pub color: Option<Color>,
+    /// The light is cycling through the hues; `color` follows it, about once a
+    /// second.
+    pub color_loop: Option<bool>,
     /// Sensors. `temperature` is also a thermostat's room temperature.
     /// °C.
     pub temperature: Option<Option<f64>>,

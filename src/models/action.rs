@@ -70,6 +70,13 @@ pub enum Action {
         #[schemars(range(min = 0.0, max = 1.0))]
         y: f64,
     },
+    // Cycles through all the hues until stopped, or until another colour is
+    // set. A light showing white is given full saturation first, and one that
+    // is off cycles once it turns on. Stopping brings back the hue from before
+    // the loop, but not the white.
+    SetColorLoop {
+        active: bool,
+    },
     // Zero stops identifying.
     Identify {
         seconds: u16,
